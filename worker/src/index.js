@@ -1,0 +1,40 @@
+import national from "../../data/national_records.csv";
+import ioi from "../../data/ioi_records.csv";
+import history from "../../data/ioi_history.csv";
+import medals from "../../data/extra_medals.csv";
+import extra from "../../data/person_extra.csv";
+import { Bot } from "./bot.js";
+import { Records } from "./records.js";
+
+const files = { national, ioi, history, medals, extra };
+
+// Parse the fixed files and warm up the search while the Worker starts, not during a request.
+new Records(files).search.getMatching("محمد حسین");
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const bot = new Bot({ token: env.TELEGRAM_BOT_TOKEN, adminGroupId: env.TELEGRAM_ADMIN_GROUP_ID, kv: env.DATA, files, api: env.TELEGRAM_API });
+
+    if (request.method === "POST" && url.pathname === "/webhook") {
+      if (request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+      const update = await request.json();
+      try {
+        await bot.handle(update);
+      } catch (error) {
+        console.error("Unhandled error while processing update", JSON.stringify(update), error && error.stack || error);
+      }
+      return new Response("ok"); // always 200 so Telegram does not redeliver the update
+    }
+
+    // one-time setup after deploy: GET /setup/<WEBHOOK_SECRET> registers this Worker as the bot's webhook
+    if (url.pathname === "/setup/" + env.WEBHOOK_SECRET) {
+      const result = await bot.telegram.call("setWebhook", {
+        url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"],
+      });
+      return Response.json({ ok: result, webhook: url.origin + "/webhook" });
+    }
+
+    return new Response("shaazzz bot");
+  },
+};

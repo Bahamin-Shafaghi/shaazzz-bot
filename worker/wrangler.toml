@@ -1,0 +1,16 @@
+name = "shaazzz-bot"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# CSV files in ../data are bundled into the Worker as text
+[[rules]]
+type = "Text"
+globs = ["**/*.csv"]
+fallthrough = true
+
+# KV namespace "shaazzz-bot-data"
+[[kv_namespaces]]
+binding = "DATA"
+id = "d25b1e6162cc4a2c9eb4f482c1395f1e"
+
+# secrets (npx wrangler secret put NAME): TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_GROUP_ID, WEBHOOK_SECRET
