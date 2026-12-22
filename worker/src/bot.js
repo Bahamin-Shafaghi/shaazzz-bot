@@ -1,0 +1,435 @@
+import {
+  APPROVED_MARK, APPROVE_HINT, CHANGES_FILE, CHANGES_KEY, DATA_KEY, EDITING_PREFIX, EDITING_TTL, EXTRA_FIELDS,
+  EXTRA_MEDALS_FILE, FOOTER, IOI_HISTORY_FILE, IOI_RECORDS_FILE, IOI_WORD, MEDAL_PREFIX, MEDAL_TEXTS, NATIONAL_RECORDS_FILE, NATIONAL_WORD, PERSON_EXTRA_FILE, RTL, SEARCH_WORD,
+  YEARS_PER_ROW,
+} from "./consts.js";
+import * as editor from "./edit.js";
+import { Records } from "./records.js";
+import { Telegram, TelegramError, textHtml } from "./telegram.js";
+import * as utils from "./utils.js";
+import { zip } from "./zip.js";
+
+const escape = utils.escape;
+const button = (text, data) => ({ text, callback_data: data });
+const markup = (rows) => ({ inline_keyboard: rows });
+
+/* ---------- keyboards ---------- */
+
+const homeButton = () => [button("🏠 منوی اصلی", "home")];
+const defaultButtons = () => markup([[button("ℹ️ راهنما", "help")]]);
+const backButtons = () => markup([homeButton()]);
+const cancelButtons = () => markup([[button("❌ لغو", "edit_cancel")]]);
+const recordButtons = (competition) => markup([[button("‹ بازگشت به سال‌ها", competition)], homeButton()]);
+const profileButtons = () => markup([[button("✏️ ویرایش اطلاعات", "edit")], [button("ℹ️ راهنما", "help")]]);
+
+function chunks(items, size) {
+  const rows = [];
+  for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
+  return rows;
+}
+
+function yearsButtons(records, competition) {
+  const years = records.getYears(competition).map((year) => button(year, "year:" + competition + ":" + year));
+  return markup([...chunks(years, YEARS_PER_ROW), homeButton()]);
+}
+
+function editButtons() {
+  const fields = Object.keys(EXTRA_FIELDS).map((field) => button(EXTRA_FIELDS[field], "field:" + field));
+  fields.push(button("🎖 مدال جدید", "field:medal"));
+  return markup([...chunks(fields, 2), [button("❌ لغو", "edit_cancel"), button("✅ ثبت", "edit_submit")]]);
+}
+
+/* ---------- texts ---------- */
+
+const code = (text) => "<code>" + escape(text) + "</code>";
+
+function startPanel() {
+  return RTL + "<b>🇮🇷 آرشیو المپیاد کامپیوتر ایران</b>" + "\n\n"
+    + RTL + "🔎 جست‌وجوی شخص: " + code(SEARCH_WORD + " نام") + "\n"
+    + RTL + "🌍 نتایج جهانی: " + code(IOI_WORD + " سال") + "\n"
+    + RTL + "🏅 نتایج ملی: " + code(NATIONAL_WORD + " سال") + " یا " + code(NATIONAL_WORD + " دوره") + "\n\n"
+    + FOOTER;
+}
+
+function helpPanel() {
+  return RTL + "<b>ℹ️ راهنما</b>" + "\n\n"
+    + RTL + "🔎 جست‌وجوی شخص (با بخشی از نام هم کار می‌کند)" + "\n"
+    + RTL + code(SEARCH_WORD + " امیرعلی عسگری") + "\n\n"
+    + RTL + "🌍 نتایج جهانی یک سال (بدون سال: فهرست سال‌ها)" + "\n"
+    + RTL + code(IOI_WORD + " 2025") + "\n\n"
+    + RTL + "🏅 نتایج ملی یک سال یا یک دوره (بدون عدد: فهرست سال‌ها)" + "\n"
+    + RTL + code(NATIONAL_WORD + " 1404") + " یا " + code(NATIONAL_WORD + " 35") + "\n\n"
+    + FOOTER;
+}
+
+function searchPanel() {
+  return RTL + "🔎 نام را بعد از «" + SEARCH_WORD + "» بنویسید:" + "\n"
+    + RTL + code(SEARCH_WORD + " امیرعلی عسگری") + "\n\n"
+    + FOOTER;
+}
+
+function yearsPanel(competition) {
+  return RTL + (competition === "ioi" ? "🌍 سال IOI" : "🏅 سال INOI") + "\n\n" + FOOTER;
+}
+
+function yearPanel(records, competition, year) {
+  return competition === "ioi" ? records.getIoi(year) : records.getNational(year);
+}
+
+function editPanel(records, editing) {
+  const current = records.getExtra(editing.name);
+  let ret = RTL + "✏️ ویرایش اطلاعات «" + escape(editing.name) + "»" + "\n\n";
+  for (const field in EXTRA_FIELDS) {
+    const changed = field in editing.changes;
+    const value = changed ? editing.changes[field] : current[field];
+    const rendered = (field === "codeforces" ? utils.codeforcesLinks(value) : escape(value)) || "—";
+    ret += RTL + EXTRA_FIELDS[field] + ": " + rendered + (changed ? " 🆕" : "") + "\n";
+  }
+  for (const medal of editing.medals) ret += RTL + MEDAL_PREFIX + escape(editor.medalLine(medal)) + " 🆕" + "\n";
+  ret += "\n" + RTL + "برای تغییر هر مورد روی دکمهٔ آن بزنید. تغییرات بعد از «ثبت» و تأیید مدیران اعمال می‌شوند." + "\n";
+  return ret + "\n" + FOOTER;
+}
+
+function waitingPanel(field) {
+  if (field === "medal") {
+    return RTL + "🎖 مدال جدید را در یک پیام به این شکل بفرستید:" + "\n"
+      + RTL + "سال ، عنوان ، شمارهٔ مدال" + "\n"
+      + RTL + "مثال: 2024 ، APIO ، 1" + "\n\n"
+      + MEDAL_TEXTS.map((text, index) => RTL + index + " = " + text + "\n").join("");
+  }
+  if (field === "codeforces") {
+    return RTL + "✍️ هندل‌های کدفورسز را به ترتیب در یک پیام بفرستید (با فاصله، کاما یا خط جدید جدا کنید)." + "\n"
+      + RTL + "این لیست جایگزین لیست قبلی می‌شود." + "\n"
+      + RTL + "مثال: tourist Benq";
+  }
+  return RTL + "✍️ مقدار جدید «" + EXTRA_FIELDS[field] + "» را بفرستید.";
+}
+
+// '2024 ، APIO ، 1' -> ['2024', 1, 'APIO'] (same order as extra_medals rows) or null
+export function parseMedal(text) {
+  const parts = text.replaceAll("،", ",").split(",").map(utils.singleLine);
+  if (parts.length !== 3 || !utils.isDigits(parts[0]) || !parts[1] || !utils.isDigits(parts[2])) return null;
+  const index = parseInt(parts[2], 10);
+  if (index >= MEDAL_TEXTS.length) return null;
+  return [parts[0], index, parts[1]];
+}
+
+// 'جستجو علی رضا' -> ['جستجو', 'علی رضا']; 'ملی' -> ['ملی', '']
+function splitCommand(text) {
+  text = utils.normalize(text);
+  const space = text.indexOf(" ");
+  return space === -1 ? [text, ""] : [text.slice(0, space), utils.normalize(text.slice(space + 1))];
+}
+
+function changesText(changes) {
+  let ret = "تغییرات تأییدشده از آخرین خروجی: " + changes.length + "\n";
+  changes.forEach((change, index) => {
+    ret += "\n" + (index + 1) + ". " + change.name + "\n";
+    ret += "   زمان تأیید (UTC): " + change.time + "\n";
+    ret += "   تأییدکننده: " + change.admin.id + (change.admin.username ? " (@" + change.admin.username + ")" : "") + "\n";
+    for (const field in change.changes) {
+      const value = change.changes[field];
+      ret += "   " + EXTRA_FIELDS[field] + ": " + (field === "codeforces" ? value.join(" ") : value) + "\n";
+    }
+    for (const medal of change.medals) ret += "   " + MEDAL_PREFIX + editor.medalLine(medal) + "\n";
+  });
+  return ret;
+}
+
+/* ---------- bot ---------- */
+
+let cache = null; // { raw, records } survives between requests while the Worker instance stays warm
+
+export class Bot {
+  // files: bundled CSV texts { national, ioi, history, medals, extra }; kv: Workers KV namespace
+  constructor({ token, adminGroupId, kv, files, api }) {
+    this.telegram = new Telegram(token, api);
+    this.adminGroupId = parseInt(adminGroupId || "0", 10);
+    this.kv = kv;
+    this.files = files;
+  }
+
+  /* ----- storage ----- */
+
+  // The two editable files live in KV; until the first approval the bundled copies are used.
+  async records() {
+    const raw = await this.kv.get(DATA_KEY);
+    if (!cache || cache.raw !== raw || cache.files !== this.files) {
+      cache = { raw, files: this.files, records: new Records(this.files, raw ? JSON.parse(raw) : this.files) };
+    }
+    return cache.records;
+  }
+
+  async saveRecords(records) {
+    const editable = editor.editableFiles(records);
+    const raw = JSON.stringify(editable);
+    await this.kv.put(DATA_KEY, raw);
+    cache = { raw, files: this.files, records: new Records(this.files, editable) };
+  }
+
+  async getEditing(userId) {
+    const raw = await this.kv.get(EDITING_PREFIX + userId);
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  setEditing(userId, editing) {
+    return this.kv.put(EDITING_PREFIX + userId, JSON.stringify(editing), { expirationTtl: EDITING_TTL });
+  }
+
+  deleteEditing(userId) {
+    return this.kv.delete(EDITING_PREFIX + userId);
+  }
+
+  async getChanges() {
+    return JSON.parse(await this.kv.get(CHANGES_KEY) || "[]");
+  }
+
+  /* ----- sending helpers ----- */
+
+  // Like Message.reply_text: quotes the message outside private chats and stays in its forum topic.
+  replyOptions(message) {
+    return {
+      replyTo: message.chat.type !== "private" ? message.message_id : undefined,
+      threadId: message.is_topic_message ? message.message_thread_id : undefined,
+    };
+  }
+
+  send(message, text, keyboard, html) {
+    return this.telegram.sendMessage(message.chat.id, text, { keyboard, html, ...this.replyOptions(message) });
+  }
+
+  async edit(query, text, keyboard, html) {
+    try {
+      await this.telegram.editMessageText(query.message.chat.id, query.message.message_id, text, { keyboard, html });
+    } catch (error) {
+      if (!(error instanceof TelegramError && error.badRequest && error.description.includes("message is not modified"))) throw error;
+    }
+  }
+
+  /* ----- dispatch ----- */
+
+  async handle(update) {
+    if (update.callback_query) return this.onButton(update.callback_query);
+    const message = update.message;
+    if (!message) return;
+    if (await this.onEditInput(message)) return;
+    const command = await this.command(message);
+    if (command === "approve" && message.chat.id === this.adminGroupId) return this.approve(message);
+    if (command === "export" && message.chat.id === this.adminGroupId) return this.exportChanges(message);
+    if (command === "start") return this.send(message, startPanel(), defaultButtons(), true);
+    if (command === "help") return this.send(message, helpPanel(), defaultButtons(), true);
+    if (message.text && command === null) return this.onText(message);
+  }
+
+  // Name of the bot command the message starts with, "" for a command meant for another bot, null if none.
+  async command(message) {
+    const entity = (message.entities || [])[0];
+    if (!message.text || !entity || entity.type !== "bot_command" || entity.offset !== 0) return null;
+    const [name, target] = message.text.slice(1, entity.length).split("@");
+    if (target !== undefined && target.toLowerCase() !== (await this.telegram.getUsername()).toLowerCase()) return "";
+    return name.toLowerCase();
+  }
+
+  /* ----- person search ----- */
+
+  async personResult(message, name) {
+    const records = await this.records();
+    name = utils.normalize(name);
+    if (records.search.hasPerson(name)) {
+      name = records.search.getExact(name)[0];
+      return this.send(message, records.getProfile(name), profileButtons(), true);
+    }
+    const suggestions = records.search.getMatching(name);
+    if (!suggestions.length) {
+      return this.send(message, RTL + "برای «" + name + "» رکوردی پیدا نشد." + "\n\n" + FOOTER, defaultButtons());
+    }
+    const keyboard = markup([...suggestions.map((person, index) => [button(person, "suggest:" + index)]), homeButton()]);
+    return this.send(message, RTL + "منظورتان از «" + name + "» کدام فرد است؟" + "\n\n" + FOOTER, keyboard);
+  }
+
+  async onText(message) {
+    const [word, argument] = splitCommand(message.text);
+    if (word === SEARCH_WORD) {
+      if (!argument) return this.send(message, searchPanel(), defaultButtons(), true);
+      return this.personResult(message, argument);
+    }
+    if (word === IOI_WORD || word === NATIONAL_WORD) {
+      const competition = word === IOI_WORD ? "ioi" : "national";
+      const records = await this.records();
+      if (!argument) return this.send(message, yearsPanel(competition), yearsButtons(records, competition));
+      return this.send(message, yearPanel(records, competition, argument), recordButtons(competition));
+    }
+  }
+
+  /* ----- editing ----- */
+
+  // Remove the buttons of the current panel; optionally replace its text too.
+  async disablePanel(editing, text) {
+    try {
+      if (text === undefined) {
+        await this.telegram.call("editMessageReplyMarkup", { chat_id: editing.chat_id, message_id: editing.message_id });
+      } else {
+        await this.telegram.editMessageText(editing.chat_id, editing.message_id, text);
+      }
+    } catch (error) {
+      if (!(error instanceof TelegramError && error.badRequest)) throw error;
+    }
+  }
+
+  // If this user is waiting to type a field value, consume the message. Returns true when consumed.
+  async onEditInput(message) {
+    if (!message.from) return false;
+    const editing = await this.getEditing(message.from.id);
+    if (!editing || !editing.waiting || message.chat.id !== editing.chat_id) return false;
+    if (!message.text) {
+      await this.send(message, RTL + "لطفاً مقدار را به صورت متن بفرستید.");
+      return true;
+    }
+    if (editing.waiting === "medal") {
+      const medal = parseMedal(message.text);
+      if (medal === null) {
+        await this.send(message, RTL + "فرمت درست نیست. مثل این بفرستید: 2024 ، APIO ، 1");
+        return true;
+      }
+      editing.medals.push(medal);
+    } else if (editing.waiting === "codeforces") {
+      const handles = utils.splitHandles(message.text);
+      if (!handles.length || handles.some((handle) => !utils.validHandle(handle))) {
+        await this.send(message, RTL + "هندل نامعتبر است. فقط حروف انگلیسی، عدد و _ . - مجاز است. دوباره بفرستید.");
+        return true;
+      }
+      editing.changes.codeforces = handles;
+    } else {
+      editing.changes[editing.waiting] = utils.singleLine(message.text);
+    }
+    editing.waiting = null;
+    await this.disablePanel(editing, RTL + "✅ ارسال شد.");
+    const panel = await this.telegram.sendMessage(editing.chat_id, editPanel(await this.records(), editing), { keyboard: editButtons(), html: true });
+    editing.message_id = panel.message_id;
+    await this.setEditing(message.from.id, editing);
+    return true;
+  }
+
+  async submitEdit(query, editing) {
+    if (!Object.keys(editing.changes).length && !editing.medals.length) {
+      await this.telegram.call("answerCallbackQuery", { callback_query_id: query.id, text: "هنوز تغییری نداده‌اید.", show_alert: true });
+      return;
+    }
+    if (!this.adminGroupId) {
+      return this.edit(query, RTL + "امکان ویرایش فعلاً فعال نیست." + "\n\n" + FOOTER, defaultButtons());
+    }
+    await this.telegram.sendMessage(this.adminGroupId, editor.reviewText(query.from, editing.name, editing.changes, editing.medals), { html: true });
+    await this.deleteEditing(query.from.id);
+    return this.edit(query, RTL + "✅ تغییرات ثبت شد. پس از تأیید مدیران اعمال می‌شود." + "\n\n" + FOOTER, defaultButtons());
+  }
+
+  // /approve as a reply to a review message in the admin group. The changes are read back from the
+  // replied message itself, which is then marked as approved so a second /approve is ignored.
+  async approve(message) {
+    const replied = message.reply_to_message;
+    if (!replied || !replied.from || replied.from.id !== this.telegram.id) {
+      return this.send(message, RTL + "روی پیام درخواست ویرایش ریپلای کنید.");
+    }
+    const parsed = editor.parseReview(replied.text);
+    if (parsed === null) return this.send(message, RTL + "این پیام درخواست ویرایش معتبری نیست.");
+    if (replied.text.includes(APPROVED_MARK)) return;
+    const marked = textHtml(replied.text, replied.entities || [], 0, escape).replaceAll(APPROVE_HINT, APPROVED_MARK);
+    try {
+      await this.telegram.editMessageText(replied.chat.id, replied.message_id, marked, { html: true });
+    } catch (error) {
+      if (error instanceof TelegramError && error.badRequest) return;
+      throw error;
+    }
+    const [name, changes, medals] = parsed;
+    const records = await this.records();
+    if (Object.keys(changes).length) editor.applyChanges(records, name, changes);
+    for (const medal of medals) editor.addMedal(records, name, ...medal);
+    await this.saveRecords(records);
+    const log = await this.getChanges();
+    log.push({ time: new Date().toISOString(), name, changes, medals, admin: { id: message.from.id, username: message.from.username } });
+    await this.kv.put(CHANGES_KEY, JSON.stringify(log));
+    return this.send(message, RTL + "✅ تأیید شد و اعمال گردید.");
+  }
+
+  // /export in the admin group: a zip with the five data files and the approvals since the last export.
+  async exportChanges(message) {
+    const files = editor.editableFiles(await this.records());
+    const changes = await this.getChanges();
+    const now = new Date();
+    const archive = zip([
+      [NATIONAL_RECORDS_FILE, this.files.national],
+      [IOI_RECORDS_FILE, this.files.ioi],
+      [IOI_HISTORY_FILE, this.files.history],
+      [PERSON_EXTRA_FILE, files.extra],
+      [EXTRA_MEDALS_FILE, files.medals],
+      [CHANGES_FILE, changesText(changes)],
+    ], now);
+    const name = "shaazzz-data-" + now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-") + ".zip";
+    const caption = changes.length
+      ? RTL + "📦 " + changes.length + " تغییر تأییدشده از آخرین خروجی"
+      : RTL + "📦 از آخرین خروجی تغییری تأیید نشده است.";
+    await this.telegram.sendDocument(message.chat.id, name, archive, { caption, ...this.replyOptions(message) });
+    if (changes.length) await this.kv.put(CHANGES_KEY, "[]");
+  }
+
+  /* ----- buttons ----- */
+
+  async onButton(query) {
+    try {
+      await this.telegram.call("answerCallbackQuery", { callback_query_id: query.id });
+    } catch (error) {
+      if (!(error instanceof TelegramError && error.badRequest
+        && (error.description.includes("too old") || error.description.includes("query id is invalid")))) throw error;
+    }
+    const data = query.data || "";
+    if (!query.message) return;
+
+    if (data === "home") return this.edit(query, startPanel(), defaultButtons(), true);
+    if (data === "help") return this.edit(query, helpPanel(), backButtons(), true);
+    if (data === "ioi" || data === "national") {
+      return this.edit(query, yearsPanel(data), yearsButtons(await this.records(), data));
+    }
+    if (data.startsWith("year:")) {
+      const [, competition, ...year] = data.split(":");
+      return this.edit(query, yearPanel(await this.records(), competition, year.join(":")), recordButtons(competition));
+    }
+    if (data.startsWith("suggest:")) {
+      const records = await this.records();
+      // name of the tapped suggestion = the text of button #i in the message's own keyboard
+      const row = ((query.message.reply_markup || {}).inline_keyboard || [])[parseInt(data.slice(8), 10)];
+      const name = row && row[0] ? row[0].text : null;
+      if (!name || !records.search.hasPerson(name)) {
+        return this.edit(query, RTL + "این پیشنهاد دیگر در دسترس نیست. دوباره نام را جست‌وجو کنید." + "\n\n" + FOOTER, defaultButtons());
+      }
+      return this.edit(query, records.getProfile(name), profileButtons(), true);
+    }
+    if (data === "edit") {
+      const records = await this.records();
+      // name shown in a profile message = the text after '👤 ' on its own line
+      const line = (query.message.text || "").split("\n").map((text) => text.replaceAll(RTL, "").trim()).find((text) => text.startsWith("👤 "));
+      const name = line ? line.slice(3) : null;
+      if (!name || !records.search.hasPerson(name)) {
+        return this.edit(query, RTL + "این دکمه دیگر معتبر نیست. دوباره نام را جست‌وجو کنید." + "\n\n" + FOOTER, defaultButtons());
+      }
+      const old = await this.getEditing(query.from.id);
+      if (old) await this.disablePanel(old);
+      const editing = { name, changes: {}, medals: [], waiting: null, chat_id: query.message.chat.id, message_id: query.message.message_id };
+      await this.setEditing(query.from.id, editing);
+      return this.edit(query, editPanel(records, editing), editButtons(), true);
+    }
+    if (data.startsWith("field:") || data === "edit_cancel" || data === "edit_submit") {
+      const editing = await this.getEditing(query.from.id);
+      if (!editing || editing.message_id !== query.message.message_id) {
+        return this.edit(query, RTL + "این پنل ویرایش دیگر فعال نیست." + "\n\n" + FOOTER, defaultButtons());
+      }
+      if (data === "edit_cancel") {
+        await this.deleteEditing(query.from.id);
+        return this.edit(query, RTL + "❌ ویرایش لغو شد." + "\n\n" + FOOTER, defaultButtons());
+      }
+      if (data === "edit_submit") return this.submitEdit(query, editing);
+      editing.waiting = data.slice(6);
+      await this.setEditing(query.from.id, editing);
+      return this.edit(query, waitingPanel(editing.waiting), cancelButtons());
+    }
+  }
+}
