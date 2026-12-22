@@ -1,6 +1,6 @@
 """Dump the Python bot's outputs so test/parity.test.js can compare the Worker against them.
 
-Run from the repo root: .venv/bin/python worker/test/expected.py > worker/test/expected.json
+Run from the repo root: .venv/bin/python test/expected.py > test/expected.json
 """
 import json
 import random
@@ -10,8 +10,8 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "old_bot"))
 
 import edit as editor
 import utils

@@ -2,7 +2,7 @@ name = "shaazzz-bot"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-# CSV files in ../data are bundled into the Worker as text
+# CSV files in data are bundled into the Worker as text
 [[rules]]
 type = "Text"
 globs = ["**/*.csv"]

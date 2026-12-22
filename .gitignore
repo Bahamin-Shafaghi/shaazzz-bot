@@ -4,3 +4,8 @@
 __pycache__/
 .vscode/
 .idea/
+node_modules/
+.wrangler/
+.dev.vars
+dist/
+test/expected.json

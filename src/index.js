@@ -1,8 +1,8 @@
-import national from "../../data/national_records.csv";
-import ioi from "../../data/ioi_records.csv";
-import history from "../../data/ioi_history.csv";
-import medals from "../../data/extra_medals.csv";
-import extra from "../../data/person_extra.csv";
+import national from "../data/national_records.csv";
+import ioi from "../data/ioi_records.csv";
+import history from "../data/ioi_history.csv";
+import medals from "../data/extra_medals.csv";
+import extra from "../data/person_extra.csv";
 import { Bot } from "./bot.js";
 import { missingSettings } from "./config.js";
 import { Records } from "./records.js";
