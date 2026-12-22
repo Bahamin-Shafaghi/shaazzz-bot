@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Bot } from "../src/bot.js";
+import { CHANGES_KEY, DATA_KEY } from "../src/consts.js";
 import { FakeKV, files, parseHtml } from "./helpers.js";
 
 const ADMIN_GROUP = -100123, BOT_ID = 999;
 
 // Fake Telegram API: records every call and keeps sent messages so they can be replied to.
-function setup(kv = new FakeKV()) {
+function setup(kv = new FakeKV(), bundledFiles = files()) {
   const calls = [], messages = new Map(), documents = [];
   let nextId = 100;
   globalThis.fetch = async (url, init) => {
@@ -31,7 +33,7 @@ function setup(kv = new FakeKV()) {
     }
     return { json: async () => ({ ok: true, result }) };
   };
-  const bot = new Bot({ token: BOT_ID + ":token", adminGroupId: String(ADMIN_GROUP), kv, files: files() });
+  const bot = new Bot({ token: BOT_ID + ":token", adminGroupId: String(ADMIN_GROUP), kv, files: bundledFiles });
   let updateId = 1;
   const user = { id: 42, username: "some_user" }, admin = { id: 7, username: "admin" };
   return {
@@ -47,6 +49,37 @@ function setup(kv = new FakeKV()) {
     tap: (messageId, data, from = user) => bot.handle({ update_id: updateId++, callback_query: { id: "q", from, data, message: messages.get(messageId) } }),
     admin, group: { id: ADMIN_GROUP, type: "supergroup" },
   };
+}
+
+async function approve(t, name, changes, medals = []) {
+  await t.text("جستجو " + name);
+  let panel = [...t.messages.keys()].pop();
+  await t.tap(panel, "edit");
+  for (const [field, value] of Object.entries(changes)) {
+    await t.tap(panel, "field:" + field);
+    await t.text(value);
+    panel = [...t.messages.keys()].pop();
+  }
+  for (const medal of medals) {
+    await t.tap(panel, "field:medal");
+    await t.text(medal);
+    panel = [...t.messages.keys()].pop();
+  }
+  await t.tap(panel, "edit_submit");
+  const review = [...t.messages.values()].filter((message) => message.chat.id === ADMIN_GROUP).at(-1);
+  await t.text("/approve", { chat: t.group, from: t.admin, reply: review });
+}
+
+function extractZip(bytes) {
+  const dir = mkdtempSync(join(tmpdir(), "export-"));
+  const archive = join(dir, "out.zip");
+  writeFileSync(archive, bytes);
+  execFileSync("python3", ["-c", "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])", archive, dir]);
+  return dir;
+}
+
+function fingerprint(files) {
+  return createHash("sha256").update(files.extra + "\0" + files.medals).digest("hex");
 }
 
 test("commands, search and year browsing", async () => {
@@ -139,9 +172,7 @@ test("edit, approve and export", async () => {
   await cold.text("/export", { chat: t.group, from: t.admin });
   assert.equal(cold.documents.length, 1);
   assert.match(cold.documents[0].caption, /1 تغییر/);
-  const dir = mkdtempSync(join(tmpdir(), "export-"));
-  writeFileSync(join(dir, "out.zip"), cold.documents[0].bytes);
-  execFileSync("python3", ["-c", "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])", join(dir, "out.zip"), dir]);
+  const dir = extractZip(cold.documents[0].bytes);
   const extra = readFileSync(join(dir, "person_extra.csv"), "utf8");
   assert.deepEqual(execFileSync("unzip", ["-Z1", join(dir, "out.zip")]).toString().trim().split("\n").length, 6);
   assert.ok(extra.startsWith("\ufeffname,highschool,university,codeforces,linkedin,note\r\n"));
@@ -151,4 +182,70 @@ test("edit, approve and export", async () => {
   assert.ok(changes.includes("1. بهامین شفقی") && changes.includes("(@admin)") && changes.includes("سال 2024 | APIO | 🥈 نقره"));
   await cold.text("/export", { chat: t.group, from: t.admin });
   assert.match(cold.documents[1].caption, /تغییری تأیید نشده/);
+});
+
+test("repo data replaces the KV copy", async () => {
+  const kv = new FakeKV();
+  const initialFiles = files();
+  const initial = setup(kv, initialFiles);
+
+  await approve(initial, "بهامین شفقی", { highschool: "Approval A High School" });
+  await initial.text("/export", { chat: initial.group, from: initial.admin });
+  const firstExport = extractZip(initial.documents[0].bytes);
+  const filesWithA = {
+    ...initialFiles,
+    extra: readFileSync(join(firstExport, "person_extra.csv"), "utf8"),
+    medals: readFileSync(join(firstExport, "extra_medals.csv"), "utf8"),
+  };
+
+  await approve(initial, "حمید شفیع زاده", { university: "Approval B University" }, ["2025, APIO, 0"]);
+  const changesBeforeRedeploy = JSON.parse(await kv.get(CHANGES_KEY));
+  assert.equal(changesBeforeRedeploy.length, 1);
+  assert.equal(changesBeforeRedeploy[0].name, "حمید شفیع زاده");
+  assert.deepEqual(changesBeforeRedeploy[0].changes, { university: "Approval B University" });
+  assert.deepEqual(changesBeforeRedeploy[0].medals, [["2025", 0, "APIO"]]);
+
+  const redeployed = setup(kv, filesWithA);
+  await redeployed.text("جستجو بهامین شفقی");
+  assert.match(redeployed.last().text, /دبیرستان: Approval A High School/);
+  await redeployed.text("جستجو حمید شفیع زاده");
+  assert.match(redeployed.last().text, /دانشگاه: Approval B University/);
+  assert.match(redeployed.last().text, /سال 2025 \| APIO \| 🥇 طلا/);
+  const rebasedRaw = await kv.get(DATA_KEY);
+  assert.equal(JSON.parse(rebasedRaw).base, fingerprint(filesWithA));
+  const changesAfterRedeploy = JSON.parse(await kv.get(CHANGES_KEY));
+  assert.equal(changesAfterRedeploy.length, 1);
+  assert.equal(changesAfterRedeploy[0].name, "حمید شفیع زاده");
+
+  const sameBundle = setup(kv, { ...filesWithA });
+  await sameBundle.text("جستجو بهامین شفقی");
+  assert.equal(await kv.get(DATA_KEY), rebasedRaw);
+
+  await sameBundle.text("/export", { chat: sameBundle.group, from: sameBundle.admin });
+  assert.deepEqual(JSON.parse(await kv.get(CHANGES_KEY)), []);
+  const secondExport = extractZip(sameBundle.documents[0].bytes);
+  const filesWithAB = {
+    ...initialFiles,
+    extra: readFileSync(join(secondExport, "person_extra.csv"), "utf8"),
+    medals: readFileSync(join(secondExport, "extra_medals.csv"), "utf8"),
+  };
+  const redeployedAgain = setup(kv, filesWithAB);
+  await redeployedAgain.text("جستجو بهامین شفقی");
+  assert.equal(await kv.get(DATA_KEY), null);
+  assert.match(redeployedAgain.last().text, /دبیرستان: Approval A High School/);
+  await redeployedAgain.text("جستجو حمید شفیع زاده");
+  assert.match(redeployedAgain.last().text, /دانشگاه: Approval B University/);
+  assert.match(redeployedAgain.last().text, /سال 2025 \| APIO \| 🥇 طلا/);
+
+  const legacyFiles = files();
+  const legacyKv = new FakeKV();
+  const legacyRaw = JSON.stringify({
+    extra: "\ufeffname,highschool,university,codeforces,linkedin,note\r\nبهامین شفقی,Legacy High School,,,,\r\n",
+    medals: legacyFiles.medals,
+  });
+  await legacyKv.put(DATA_KEY, legacyRaw);
+  const legacy = setup(legacyKv, legacyFiles);
+  await legacy.text("جستجو بهامین شفقی");
+  assert.match(legacy.last().text, /دبیرستان: Legacy High School/);
+  assert.equal(await legacyKv.get(DATA_KEY), legacyRaw);
 });
