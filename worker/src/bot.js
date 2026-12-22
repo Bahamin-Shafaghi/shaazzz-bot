@@ -13,6 +13,17 @@ const escape = utils.escape;
 const button = (text, data) => ({ text, callback_data: data });
 const markup = (rows) => ({ inline_keyboard: rows });
 
+const editableFingerprints = new WeakMap();
+function editableFingerprint(files) {
+  if (!editableFingerprints.has(files)) {
+    const content = new TextEncoder().encode(files.extra + "\0" + files.medals);
+    const digest = globalThis.crypto.subtle.digest("SHA-256", content).then((hash) =>
+      Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""));
+    editableFingerprints.set(files, digest);
+  }
+  return editableFingerprints.get(files);
+}
+
 /* ---------- keyboards ---------- */
 
 const homeButton = () => [button("🏠 منوی اصلی", "home")];
@@ -138,7 +149,7 @@ function changesText(changes) {
 
 /* ---------- bot ---------- */
 
-let cache = null; // { raw, records } survives between requests while the Worker instance stays warm
+let cache = null; // { raw, files, base, records } survives between requests while the Worker instance stays warm
 
 export class Bot {
   // files: bundled CSV texts { national, ioi, history, medals, extra }; kv: Workers KV namespace
@@ -151,20 +162,43 @@ export class Bot {
 
   /* ----- storage ----- */
 
-  // The two editable files live in KV; until the first approval the bundled copies are used.
+  // The two editable files live in KV until the bundled versions change.
   async records() {
     const raw = await this.kv.get(DATA_KEY);
-    if (!cache || cache.raw !== raw || cache.files !== this.files) {
-      cache = { raw, files: this.files, records: new Records(this.files, raw ? JSON.parse(raw) : this.files) };
+    const base = await editableFingerprint(this.files);
+    if (cache && cache.raw === raw && cache.files === this.files && cache.base === base) return cache.records;
+    if (!raw) {
+      cache = { raw, files: this.files, base, records: new Records(this.files) };
+      return cache.records;
+    }
+
+    const editable = JSON.parse(raw);
+    if (!editable.base || editable.base === base) {
+      cache = { raw, files: this.files, base, records: new Records(this.files, editable) };
+      return cache.records;
+    }
+
+    const records = new Records(this.files, this.files);
+    const changes = await this.getChanges();
+    for (const change of changes) {
+      if (Object.keys(change.changes).length) editor.applyChanges(records, change.name, change.changes);
+      for (const medal of change.medals) editor.addMedal(records, change.name, ...medal);
+    }
+    if (changes.length) {
+      await this.saveRecords(records);
+    } else {
+      await this.kv.delete(DATA_KEY);
+      cache = { raw: null, files: this.files, base, records };
     }
     return cache.records;
   }
 
   async saveRecords(records) {
+    const base = await editableFingerprint(this.files);
     const editable = editor.editableFiles(records);
-    const raw = JSON.stringify(editable);
+    const raw = JSON.stringify({ base, ...editable });
     await this.kv.put(DATA_KEY, raw);
-    cache = { raw, files: this.files, records: new Records(this.files, editable) };
+    cache = { raw, files: this.files, base, records: new Records(this.files, editable) };
   }
 
   async getEditing(userId) {
