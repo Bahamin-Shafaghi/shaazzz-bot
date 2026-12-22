@@ -7,10 +7,13 @@ export function medalLine(medal) {
   return "سال " + medal[0] + " | " + medal[2] + " | " + MEDAL_TEXTS[medal[1]];
 }
 
-export function reviewText(user, name, changes, medals) {
+export function reviewText(user, name, changes, medals, { site = false, telegram } = {}) {
   let ret = REVIEW_TITLE + "\n\n";
   ret += RTL + NAME_PREFIX + utils.escape(name) + "\n";
-  ret += RTL + USER_PREFIX + user.id + (user.username ? " (@" + utils.escape(user.username) + ")" : "") + "\n\n";
+  const userLine = site
+    ? "سایت" + (telegram ? " — تلگرام: " + utils.escape(telegram) : "")
+    : user.id + (user.username ? " (@" + utils.escape(user.username) + ")" : "");
+  ret += RTL + USER_PREFIX + userLine + "\n\n";
   for (const field in changes) {
     const rendered = field === "codeforces" ? utils.codeforcesLinks(changes[field]) : utils.escape(changes[field]);
     ret += RTL + EXTRA_FIELDS[field] + ": " + rendered + "\n";

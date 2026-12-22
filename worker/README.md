@@ -16,6 +16,10 @@ and `WEBHOOK_SECRET` (any random string of A-Z a-z 0-9 _ -).
 
 Stop the Python bot, then open `https://<worker-url>/setup/<WEBHOOK_SECRET>` once to register the webhook.
 
+The site can submit profile edits with `POST /submit` and JSON `{ name, changes, medals, telegram? }`; accepted submissions go to the admin group for approval.
+Allowed origins are `https://shaazzz.ir`, `https://www.shaazzz.ir`, `http://localhost:8000` and `http://127.0.0.1:8000`.
+The endpoint accepts at most five valid submissions per IP per hour.
+
 To sync repository data, run `/export`, upload the zip's `person_extra.csv` and `extra_medals.csv` to `../data`,
 and let Cloudflare redeploy. `/export` clears only the approvals log and leaves the KV copy in place until the
 bundled files change. Uploading an older zip, or editing these files on GitHub before uploading the latest zip,
