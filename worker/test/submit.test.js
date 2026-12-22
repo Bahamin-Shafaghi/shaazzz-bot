@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Bot } from "../src/bot.js";
+import { DATA_KEY } from "../src/consts.js";
 import { parseReview } from "../src/edit.js";
 import { handleSubmit } from "../src/submit.js";
+import { parseCsv } from "../src/utils.js";
 import { FakeKV, files, parseHtml } from "./helpers.js";
 
 const ADMIN_GROUP = -100123, BOT_ID = 999;
@@ -46,6 +48,20 @@ function makeRequest(body, { method = "POST", origin = ORIGIN, ip = "203.0.113.1
   return new Request("https://worker.test/submit", init);
 }
 
+async function approveReview(state, review, updateId) {
+  await state.bot.handle({
+    update_id: updateId,
+    message: {
+      message_id: 200 + updateId,
+      chat: { id: ADMIN_GROUP, type: "supergroup" },
+      from: { id: 7, username: "admin" },
+      text: "/approve",
+      entities: [{ type: "bot_command", offset: 0, length: 8 }],
+      reply_to_message: review,
+    },
+  });
+}
+
 test("site submissions create approvable admin reviews", async () => {
   const state = setup();
   const response = await handleSubmit(makeRequest({
@@ -68,20 +84,42 @@ test("site submissions create approvable admin reviews", async () => {
     [["2025", 1, "APIO"]],
   ]);
 
-  await state.bot.handle({
-    update_id: 1,
-    message: {
-      message_id: 200,
-      chat: { id: ADMIN_GROUP, type: "supergroup" },
-      from: { id: 7, username: "admin" },
-      text: "/approve",
-      entities: [{ type: "bot_command", offset: 0, length: 8 }],
-      reply_to_message: state.messages[0],
-    },
-  });
+  await approveReview(state, state.messages[0], 1);
   const profile = (await state.bot.records()).getProfile(person);
   assert.match(profile, /دبیرستان: Site High School/);
   assert.match(profile, /سال 2025 \| APIO \| 🥈 نقره/);
+});
+
+test("site reviews clear empty fields when approved", async () => {
+  const state = setup();
+  await handleSubmit(makeRequest({
+    name: person,
+    changes: { highschool: "Temporary High School" },
+    medals: [],
+  }), state.bot, state.kv);
+  await approveReview(state, state.messages[0], 1);
+
+  let profile = (await state.bot.records()).getProfile(person);
+  assert.match(profile, /دبیرستان: Temporary High School/);
+  assert.match(profile, /💻 هندل کدفورسز:/);
+
+  await handleSubmit(makeRequest({
+    name: person,
+    changes: { highschool: "", codeforces: [] },
+    medals: [],
+  }), state.bot, state.kv);
+  const review = state.messages.at(-1);
+  assert.deepEqual(parseReview(review.text), [person, { highschool: "", codeforces: [] }, []]);
+  await approveReview(state, review, 2);
+
+  profile = (await state.bot.records()).getProfile(person);
+  assert.doesNotMatch(profile, /دبیرستان:/);
+  assert.doesNotMatch(profile, /💻 هندل کدفورسز:/);
+  const stored = JSON.parse(await state.kv.get(DATA_KEY));
+  const row = parseCsv(stored.extra).find((item) => item.name === person);
+  assert.ok(row);
+  assert.equal(row.highschool, "");
+  assert.equal(row.codeforces, "");
 });
 
 test("CORS preflight, bad origins, and methods", async () => {

@@ -40,9 +40,9 @@ export function parseReview(text) {
       medals.push([body.slice(0, first).replaceAll("سال ", ""), index, body.slice(first + 3, last)]);
     } else {
       for (const field in EXTRA_FIELDS) {
-        const prefix = EXTRA_FIELDS[field] + ": ";
+        const prefix = EXTRA_FIELDS[field] + ":";
         if (line.startsWith(prefix)) {
-          const value = line.slice(prefix.length);
+          const value = line.slice(prefix.length).trim();
           changes[field] = field === "codeforces" ? utils.splitHandles(value) : value;
         }
       }
