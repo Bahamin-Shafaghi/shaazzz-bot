@@ -7,10 +7,13 @@ export function medalLine(medal) {
   return "سال " + medal[0] + " | " + medal[2] + " | " + MEDAL_TEXTS[medal[1]];
 }
 
-export function reviewText(user, name, changes, medals) {
+export function reviewText(user, name, changes, medals, { site = false, telegram } = {}) {
   let ret = REVIEW_TITLE + "\n\n";
   ret += RTL + NAME_PREFIX + utils.escape(name) + "\n";
-  ret += RTL + USER_PREFIX + user.id + (user.username ? " (@" + utils.escape(user.username) + ")" : "") + "\n\n";
+  const userLine = site
+    ? "سایت" + (telegram ? " — تلگرام: " + utils.escape(telegram) : "")
+    : user.id + (user.username ? " (@" + utils.escape(user.username) + ")" : "");
+  ret += RTL + USER_PREFIX + userLine + "\n\n";
   for (const field in changes) {
     const rendered = field === "codeforces" ? utils.codeforcesLinks(changes[field]) : utils.escape(changes[field]);
     ret += RTL + EXTRA_FIELDS[field] + ": " + rendered + "\n";
@@ -37,9 +40,9 @@ export function parseReview(text) {
       medals.push([body.slice(0, first).replaceAll("سال ", ""), index, body.slice(first + 3, last)]);
     } else {
       for (const field in EXTRA_FIELDS) {
-        const prefix = EXTRA_FIELDS[field] + ": ";
+        const prefix = EXTRA_FIELDS[field] + ":";
         if (line.startsWith(prefix)) {
-          const value = line.slice(prefix.length);
+          const value = line.slice(prefix.length).trim();
           changes[field] = field === "codeforces" ? utils.splitHandles(value) : value;
         }
       }

@@ -6,6 +6,10 @@ The Worker runs the same bot as the [older Python version](old_bot/README.md), w
 - `person_extra.csv` and `extra_medals.csv` start from `data/` and live in Workers KV after the first `/approve`. The KV copy is used until the repository versions change; then it is replaced with the bundled files and approvals since the last `/export` are reapplied.
 - `/export` (admin group only) sends a zip with the five CSV files plus `changes.txt`, the approvals since the previous `/export`.
 
+The site can submit profile edits with `POST /submit` and JSON `{ name, changes, medals, telegram? }`; accepted submissions go to the admin group for approval.
+Allowed origins are `https://shaazzz.ir`, `https://www.shaazzz.ir`, `http://localhost:8000` and `http://127.0.0.1:8000`.
+The endpoint accepts at most five valid submissions per IP per hour.
+
 ## Deploy
 
 Cloudflare builds this repository from GitHub (Workers & Pages > Create application > GitHub, Path/root directory `/`,
