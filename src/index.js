@@ -5,6 +5,7 @@ import medals from "../data/extra_medals.csv";
 import extra from "../data/person_extra.csv";
 import { Bot } from "./bot.js";
 import { missingSettings } from "./config.js";
+import { handleData } from "./data.js";
 import { Records } from "./records.js";
 import { handleSubmit } from "./submit.js";
 
@@ -40,6 +41,7 @@ export default {
       return Response.json({ ok: result, webhook: url.origin + "/webhook" });
     }
 
+    if (url.pathname === "/data") return handleData(request, bot, files);
     if (url.pathname === "/submit") return handleSubmit(request, bot, env.DATA);
 
     return new Response("shaazzz bot");

@@ -1,23 +1,10 @@
 import { EXTRA_FIELDS, MEDAL_TEXTS } from "./consts.js";
+import { allowedOrigins, response } from "./cors.js";
 import * as editor from "./edit.js";
 import * as utils from "./utils.js";
 
-const allowedOrigins = new Set([
-  "https://shaazzz.ir",
-  "https://www.shaazzz.ir",
-  "http://localhost:8000",
-  "http://127.0.0.1:8000",
-]);
 const HOUR = 60 * 60 * 1000;
 const MAX_SUBMISSIONS = 5;
-
-function response(origin, status, body, headers = {}) {
-  const responseHeaders = new Headers(headers);
-  responseHeaders.set("Vary", "Origin");
-  if (allowedOrigins.has(origin)) responseHeaders.set("Access-Control-Allow-Origin", origin);
-  if (body !== null) responseHeaders.set("Content-Type", "application/json");
-  return new Response(body === null ? null : JSON.stringify(body), { status, headers: responseHeaders });
-}
 
 function invalid(origin) {
   return response(origin, 400, { ok: false, error: "درخواست نامعتبر است" });
