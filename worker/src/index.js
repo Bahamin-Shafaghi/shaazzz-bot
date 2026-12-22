@@ -4,6 +4,7 @@ import history from "../../data/ioi_history.csv";
 import medals from "../../data/extra_medals.csv";
 import extra from "../../data/person_extra.csv";
 import { Bot } from "./bot.js";
+import { missingSettings } from "./config.js";
 import { Records } from "./records.js";
 
 const files = { national, ioi, history, medals, extra };
@@ -13,6 +14,9 @@ new Records(files).search.getMatching("محمد حسین");
 
 export default {
   async fetch(request, env, ctx) {
+    const missing = missingSettings(env);
+    if (missing.length) return new Response("shaazzz bot: missing settings: " + missing.join(", "), { status: 500 });
+
     const url = new URL(request.url);
     const bot = new Bot({ token: env.TELEGRAM_BOT_TOKEN, adminGroupId: env.TELEGRAM_ADMIN_GROUP_ID, kv: env.DATA, files, api: env.TELEGRAM_API });
 
