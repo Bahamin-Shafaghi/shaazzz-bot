@@ -9,6 +9,7 @@ The Worker runs the same bot as the [older Python version](old_bot/README.md), w
 The site can submit profile edits with `POST /submit` and JSON `{ name, changes, medals, telegram? }`; accepted submissions go to the admin group for approval.
 Allowed origins are `https://shaazzz.ir`, `https://www.shaazzz.ir`, `http://localhost:8000` and `http://127.0.0.1:8000`.
 The endpoint accepts at most five valid submissions per IP per hour.
+`GET /data` returns the result CSVs as JSON, including the current approved editable files.
 
 ## Deploy
 
