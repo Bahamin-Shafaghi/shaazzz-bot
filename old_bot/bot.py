@@ -28,7 +28,7 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
-records = recordLoader(ROOT / "data")
+records = recordLoader(ROOT.parent / "data")
 ADMIN_GROUP_ID = int(os.getenv("TELEGRAM_ADMIN_GROUP_ID", "0"))
 
 SEARCH_WORD = "جستجو"

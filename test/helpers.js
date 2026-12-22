@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const data = new URL("../../data/", import.meta.url);
+const data = new URL("../data/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, data), "utf8");
 
 export const files = () => ({
