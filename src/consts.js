@@ -15,13 +15,42 @@ export const CHANGES_FILE = "changes.txt";
 export const FIRST_SORTED_YEAR = 1386;
 export const MATCHING_THRESHOLD = 0.6;
 export const MATCHING_COUNT = 5;
+// Columns of person_extra.csv, in file order.
 export const EXTRA_FIELDS = {
   highschool: "🏫 دبیرستان",
   university: "🎓 دانشگاه",
   codeforces: "💻 هندل کدفورسز",
   linkedin: "🔗 لینکدین",
   note: "📝 یادداشت",
+  atcoder: "💻 هندل AtCoder",
+  quera: "💻 هندل Quera",
+  leetcode: "💻 هندل LeetCode",
+  codechef: "💻 هندل CodeChef",
+  github: "🐙 گیت‌هاب",
+  website: "🌐 وب‌سایت",
+  telegram: "📢 کانال تلگرام",
+  blog: "✍️ بلاگ",
 };
+// Fields holding a list. The value is an account name appended to the address, or a full address when it is "".
+export const LIST_FIELDS = {
+  codeforces: CODEFORCES_URL,
+  atcoder: "https://atcoder.jp/users/",
+  quera: "https://quera.org/profile/",
+  leetcode: "https://leetcode.com/u/",
+  codechef: "https://www.codechef.com/users/",
+  github: "https://github.com/",
+  website: "",
+  telegram: "https://t.me/",
+  blog: "",
+};
+export const INFO_FIELDS = ["highschool", "university", "note"];
+export const JUDGE_FIELDS = ["codeforces", "atcoder", "quera", "leetcode", "codechef"];
+export const LINK_FIELDS = ["linkedin", "github", "website", "telegram", "blog"];
+export const PROFILE_FIELDS = ["highschool", "university", ...JUDGE_FIELDS, ...LINK_FIELDS, "note"];
+export const MAX_LIST_ITEMS = 10;
+export const MAX_TEXT_LENGTH = 300;
+export const MAX_TITLE_LENGTH = 100;
+export const RANK_PREFIX = "رتبه ";
 export const RTL = "\u200f";
 export const COUNTRY_CODES = {
   "Argentina": "AR", "Australia": "AU", "Azerbaijan": "AZ", "Bolivia": "BO",

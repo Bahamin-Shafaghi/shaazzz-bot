@@ -1,4 +1,4 @@
-import { EXTRA_FIELDS, MEDAL_TEXTS } from "./consts.js";
+import { EXTRA_FIELDS, LIST_FIELDS, MAX_LIST_ITEMS, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH, MEDAL_TEXTS } from "./consts.js";
 import { allowedOrigins, response } from "./cors.js";
 import * as editor from "./edit.js";
 import * as utils from "./utils.js";
@@ -19,28 +19,30 @@ function validate(body) {
   const changes = {};
   for (const [field, value] of Object.entries(body.changes)) {
     if (!Object.hasOwn(EXTRA_FIELDS, field)) return null;
-    if (field === "codeforces") {
-      if (!Array.isArray(value) || value.length > 10 || value.some((handle) => typeof handle !== "string" || !utils.validHandle(handle))) return null;
-      changes[field] = value;
+    if (Object.hasOwn(LIST_FIELDS, field)) {
+      if (!Array.isArray(value) || value.length > MAX_LIST_ITEMS || !utils.validList(field, value)) return null;
+      changes[field] = [...new Set(value)];
     } else {
       if (typeof value !== "string") return null;
       const normalized = utils.singleLine(value);
-      if (normalized.length > 300) return null;
+      if (normalized.length > MAX_TEXT_LENGTH) return null;
       changes[field] = normalized;
     }
   }
 
   const medals = [];
   for (const medal of body.medals) {
-    if (!Array.isArray(medal) || medal.length !== 3) return null;
+    if (!Array.isArray(medal) || medal.length < 3 || medal.length > 4) return null;
     const [year, medalIndex, title] = medal;
+    const rank = medal.length === 4 ? utils.englishDigits(medal[3]) : "";
+    if (rank && !/^[1-9][0-9]{0,3}$/.test(rank)) return null;
     const normalizedYear = utils.englishDigits(year);
     if (!/^\d{4}$/.test(normalizedYear)) return null;
     if (!Number.isInteger(medalIndex) || medalIndex < 0 || medalIndex >= MEDAL_TEXTS.length) return null;
     if (typeof title !== "string") return null;
     const normalizedTitle = utils.singleLine(title);
-    if (!normalizedTitle || normalizedTitle.length > 100) return null;
-    medals.push([normalizedYear, medalIndex, normalizedTitle]);
+    if (!normalizedTitle || normalizedTitle.length > MAX_TITLE_LENGTH) return null;
+    medals.push([normalizedYear, medalIndex, normalizedTitle, ...(rank ? [rank] : [])]);
   }
 
   let telegram;

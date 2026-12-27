@@ -1,6 +1,7 @@
 import {
   APPROVED_MARK, APPROVE_HINT, CHANGES_FILE, CHANGES_KEY, DATA_KEY, EDITING_PREFIX, EDITING_TTL, EXTRA_FIELDS,
-  EXTRA_MEDALS_FILE, FOOTER, IOI_HISTORY_FILE, IOI_RECORDS_FILE, IOI_WORD, MEDAL_PREFIX, MEDAL_TEXTS, NATIONAL_RECORDS_FILE, NATIONAL_WORD, PERSON_EXTRA_FILE, RTL, SEARCH_WORD,
+  EXTRA_MEDALS_FILE, FOOTER, INFO_FIELDS, IOI_HISTORY_FILE, IOI_RECORDS_FILE, IOI_WORD, JUDGE_FIELDS, LINK_FIELDS, LIST_FIELDS, MAX_LIST_ITEMS, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH,
+  MEDAL_PREFIX, MEDAL_TEXTS, NATIONAL_RECORDS_FILE, NATIONAL_WORD, PERSON_EXTRA_FILE, RTL, SEARCH_WORD,
   YEARS_PER_ROW,
 } from "./consts.js";
 import * as editor from "./edit.js";
@@ -29,7 +30,7 @@ function editableFingerprint(files) {
 const homeButton = () => [button("🏠 منوی اصلی", "home")];
 const defaultButtons = () => markup([[button("ℹ️ راهنما", "help")]]);
 const backButtons = () => markup([homeButton()]);
-const cancelButtons = () => markup([[button("❌ لغو", "edit_cancel")]]);
+const cancelButtons = (clearable) => markup([...(clearable ? [[button("🗑 پاک کردن", "edit_clear")]] : []), [button("❌ لغو", "edit_cancel")]]);
 const recordButtons = (competition) => markup([[button("‹ بازگشت به سال‌ها", competition)], homeButton()]);
 const profileButtons = () => markup([[button("✏️ ویرایش اطلاعات", "edit")], [button("ℹ️ راهنما", "help")]]);
 
@@ -44,10 +45,18 @@ function yearsButtons(records, competition) {
   return markup([...chunks(years, YEARS_PER_ROW), homeButton()]);
 }
 
+const GROUPS = { judges: ["💻 حساب‌های جاج", JUDGE_FIELDS], links: ["🔗 لینک‌ها", LINK_FIELDS] };
+
 function editButtons() {
-  const fields = Object.keys(EXTRA_FIELDS).map((field) => button(EXTRA_FIELDS[field], "field:" + field));
+  const fields = INFO_FIELDS.map((field) => button(EXTRA_FIELDS[field], "field:" + field));
+  for (const group in GROUPS) fields.push(button(GROUPS[group][0], "group:" + group));
   fields.push(button("🎖 مدال جدید", "field:medal"));
   return markup([...chunks(fields, 2), [button("❌ لغو", "edit_cancel"), button("✅ ثبت", "edit_submit")]]);
+}
+
+function groupButtons(group) {
+  const fields = GROUPS[group][1].map((field) => button(EXTRA_FIELDS[field], "field:" + field));
+  return markup([...chunks(fields, 2), [button("‹ بازگشت", "edit_back")]]);
 }
 
 /* ---------- texts ---------- */
@@ -90,12 +99,17 @@ function yearPanel(records, competition, year) {
 function editPanel(records, editing) {
   const current = records.getExtra(editing.name);
   let ret = RTL + "✏️ ویرایش اطلاعات «" + escape(editing.name) + "»" + "\n\n";
-  for (const field in EXTRA_FIELDS) {
+  const line = (field) => {
     const changed = field in editing.changes;
     const value = changed ? editing.changes[field] : current[field];
-    const rendered = (field === "codeforces" ? utils.codeforcesLinks(value) : escape(value)) || "—";
-    ret += RTL + EXTRA_FIELDS[field] + ": " + rendered + (changed ? " 🆕" : "") + "\n";
+    return RTL + EXTRA_FIELDS[field] + ": " + (utils.fieldHtml(field, value) || "—") + (changed ? " 🆕" : "") + "\n";
+  };
+  for (const field of INFO_FIELDS) ret += line(field);
+  for (const group in GROUPS) {
+    const shown = GROUPS[group][1].filter((field) => field in editing.changes || current[field].length);
+    ret += "\n" + RTL + "<b>" + GROUPS[group][0] + "</b>" + (shown.length ? "" : ": —") + "\n" + shown.map(line).join("");
   }
+  if (editing.medals.length) ret += "\n";
   for (const medal of editing.medals) ret += RTL + MEDAL_PREFIX + escape(editor.medalLine(medal)) + " 🆕" + "\n";
   ret += "\n" + RTL + "برای تغییر هر مورد روی دکمهٔ آن بزنید. تغییرات بعد از «ثبت» و تأیید مدیران اعمال می‌شوند." + "\n";
   return ret + "\n" + FOOTER;
@@ -104,8 +118,9 @@ function editPanel(records, editing) {
 function waitingPanel(field) {
   if (field === "medal") {
     return RTL + "🎖 مدال جدید را در یک پیام به این شکل بفرستید:" + "\n"
-      + RTL + "سال ، عنوان ، شمارهٔ مدال" + "\n"
-      + RTL + "مثال: 2024 ، APIO ، 1" + "\n\n"
+      + RTL + "سال ، عنوان ، شمارهٔ مدال ، رتبه (اختیاری)" + "\n"
+      + RTL + "مثال: 2024 ، APIO ، 1" + "\n"
+      + RTL + "مثال با رتبه: 2024 ، ICPC World Finals ، 4 ، 25" + "\n\n"
       + MEDAL_TEXTS.map((text, index) => RTL + index + " = " + text + "\n").join("");
   }
   if (field === "codeforces") {
@@ -113,16 +128,22 @@ function waitingPanel(field) {
       + RTL + "این لیست جایگزین لیست قبلی می‌شود." + "\n"
       + RTL + "مثال: tourist Benq";
   }
+  if (Object.hasOwn(LIST_FIELDS, field)) {
+    return RTL + "✍️ «" + EXTRA_FIELDS[field] + "» را در یک پیام بفرستید (چند مورد را با فاصله، کاما یا خط جدید جدا کنید)." + "\n"
+      + RTL + "این لیست جایگزین لیست قبلی می‌شود." + "\n"
+      + RTL + (LIST_FIELDS[field] ? "مثال: " + LIST_FIELDS[field] + "username یا فقط username" : "مثال: https://example.com");
+  }
   return RTL + "✍️ مقدار جدید «" + EXTRA_FIELDS[field] + "» را بفرستید.";
 }
 
-// '2024 ، APIO ، 1' -> ['2024', 1, 'APIO'] (same order as extra_medals rows) or null
+// '2024 ، APIO ، 1' -> ['2024', 1, 'APIO'], with an optional rank at the end (same order as extra_medals rows) or null
 export function parseMedal(text) {
   const parts = text.replaceAll("،", ",").split(",").map(utils.singleLine);
-  if (parts.length !== 3 || !utils.isDigits(parts[0]) || !parts[1] || !utils.isDigits(parts[2])) return null;
+  if (parts.length < 3 || parts.length > 4 || !/^[0-9]{4}$/.test(parts[0]) || !parts[1] || parts[1].length > MAX_TITLE_LENGTH || !utils.isDigits(parts[2])) return null;
+  if (parts.length === 4 && !/^[1-9][0-9]{0,3}$/.test(parts[3])) return null;
   const index = parseInt(parts[2], 10);
   if (index >= MEDAL_TEXTS.length) return null;
-  return [parts[0], index, parts[1]];
+  return [parts[0], index, parts[1], ...parts.slice(3)];
 }
 
 // 'جستجو علی رضا' -> ['جستجو', 'علی رضا']; 'ملی' -> ['ملی', '']
@@ -140,7 +161,7 @@ function changesText(changes) {
     ret += "   تأییدکننده: " + change.admin.id + (change.admin.username ? " (@" + change.admin.username + ")" : "") + "\n";
     for (const field in change.changes) {
       const value = change.changes[field];
-      ret += "   " + EXTRA_FIELDS[field] + ": " + (field === "codeforces" ? value.join(" ") : value) + "\n";
+      ret += "   " + EXTRA_FIELDS[field] + ": " + utils.fieldText(field, value) + "\n";
     }
     for (const medal of change.medals) ret += "   " + MEDAL_PREFIX + editor.medalLine(medal) + "\n";
   });
@@ -326,15 +347,22 @@ export class Bot {
         return true;
       }
       editing.medals.push(medal);
-    } else if (editing.waiting === "codeforces") {
-      const handles = utils.splitHandles(message.text);
-      if (!handles.length || handles.some((handle) => !utils.validHandle(handle))) {
-        await this.send(message, RTL + "هندل نامعتبر است. فقط حروف انگلیسی، عدد و _ . - مجاز است. دوباره بفرستید.");
+    } else if (Object.hasOwn(LIST_FIELDS, editing.waiting)) {
+      const items = utils.parseList(editing.waiting, message.text);
+      if (!items || !items.length || items.length > MAX_LIST_ITEMS) {
+        await this.send(message, RTL + (LIST_FIELDS[editing.waiting]
+          ? (editing.waiting === "codeforces" ? "هندل" : "نام کاربری") + " نامعتبر است. فقط حروف انگلیسی، عدد و _ . - مجاز است. دوباره بفرستید."
+          : "نشانی نامعتبر است. نشانی کامل را با https:// بفرستید."));
         return true;
       }
-      editing.changes.codeforces = handles;
+      editing.changes[editing.waiting] = items;
     } else {
-      editing.changes[editing.waiting] = utils.singleLine(message.text);
+      const value = utils.singleLine(message.text);
+      if (value.length > MAX_TEXT_LENGTH) {
+        await this.send(message, RTL + "متن خیلی طولانی است. حداکثر " + MAX_TEXT_LENGTH + " نویسه بفرستید.");
+        return true;
+      }
+      editing.changes[editing.waiting] = value;
     }
     editing.waiting = null;
     await this.disablePanel(editing, RTL + "✅ ارسال شد.");
@@ -451,7 +479,7 @@ export class Bot {
       await this.setEditing(query.from.id, editing);
       return this.edit(query, editPanel(records, editing), editButtons(), true);
     }
-    if (data.startsWith("field:") || data === "edit_cancel" || data === "edit_submit") {
+    if (data.startsWith("field:") || data.startsWith("group:") || data === "edit_back" || data === "edit_clear" || data === "edit_cancel" || data === "edit_submit") {
       const editing = await this.getEditing(query.from.id);
       if (!editing || editing.message_id !== query.message.message_id) {
         return this.edit(query, RTL + "این پنل ویرایش دیگر فعال نیست." + "\n\n" + FOOTER, defaultButtons());
@@ -461,9 +489,22 @@ export class Bot {
         return this.edit(query, RTL + "❌ ویرایش لغو شد." + "\n\n" + FOOTER, defaultButtons());
       }
       if (data === "edit_submit") return this.submitEdit(query, editing);
+      if (data === "edit_clear") {
+        if (!Object.hasOwn(EXTRA_FIELDS, editing.waiting || "")) return;
+        editing.changes[editing.waiting] = Object.hasOwn(LIST_FIELDS, editing.waiting) ? [] : "";
+        editing.waiting = null;
+        await this.setEditing(query.from.id, editing);
+        return this.edit(query, editPanel(await this.records(), editing), editButtons(), true);
+      }
+      if (data === "edit_back") return this.edit(query, editPanel(await this.records(), editing), editButtons(), true);
+      if (data.startsWith("group:")) {
+        if (!Object.hasOwn(GROUPS, data.slice(6))) return;
+        return this.edit(query, editPanel(await this.records(), editing), groupButtons(data.slice(6)), true);
+      }
+      if (data !== "field:medal" && !Object.hasOwn(EXTRA_FIELDS, data.slice(6))) return;
       editing.waiting = data.slice(6);
       await this.setEditing(query.from.id, editing);
-      return this.edit(query, waitingPanel(editing.waiting), cancelButtons());
+      return this.edit(query, waitingPanel(editing.waiting), cancelButtons(editing.waiting !== "medal"));
     }
   }
 }

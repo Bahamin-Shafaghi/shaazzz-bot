@@ -2,6 +2,9 @@
 
 The Worker runs the same bot as the [older Python version](old_bot/README.md), which is available as a rollback option.
 
+The five CSV files live in [shaazzz/site](https://github.com/shaazzz/site/tree/main/data/results) under `data/results/`.
+`scripts/fetch-data.js` downloads them into `data/` before each deploy (`npm run data` does the same locally, for tests and the Python bot).
+
 - `national_records.csv`, `ioi_records.csv` and `ioi_history.csv` are bundled from `data/` at deploy time.
 - `person_extra.csv` and `extra_medals.csv` start from `data/` and live in Workers KV after the first `/approve`. The KV copy is used until the repository versions change; then it is replaced with the bundled files and approvals since the last `/export` are reapplied.
 - `/export` (admin group only) sends a zip with the five CSV files plus `changes.txt`, the approvals since the previous `/export`.
@@ -21,14 +24,16 @@ and `WEBHOOK_SECRET` (any random string of A-Z a-z 0-9 _ -).
 
 Stop the Python bot, then open `https://<worker-url>/setup/<WEBHOOK_SECRET>` once to register the webhook.
 
-To sync repository data, run `/export`, upload the zip's `person_extra.csv` and `extra_medals.csv` to `data/`,
-and let Cloudflare redeploy. `/export` clears only the approvals log and leaves the KV copy in place until the
+To sync repository data, run `/export` and upload the zip's `person_extra.csv` and `extra_medals.csv` to
+`data/results/` in shaazzz/site. The Worker picks up changed site data on its next deploy (a push here, or
+Retry deployment in the Cloudflare dashboard). `/export` clears only the approvals log and leaves the KV copy in place until the
 bundled files change. Uploading an older zip, or editing these files on GitHub before uploading the latest zip,
 loses approvals that are only in the bot's latest export; those approvals remain in that zip.
 
 ## Test
 
 ```
+npm run data
 .venv/bin/python test/expected.py > test/expected.json      # outputs of the Python bot
 npm test                                                    # the Worker must produce the same
 node bench.js

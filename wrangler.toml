@@ -2,6 +2,10 @@ name = "shaazzz-bot"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
+# data is downloaded from the site repository before each deploy
+[build]
+command = "node scripts/fetch-data.js"
+
 # CSV files in data are bundled into the Worker as text
 [[rules]]
 type = "Text"

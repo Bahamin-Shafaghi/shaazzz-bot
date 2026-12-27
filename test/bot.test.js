@@ -136,6 +136,25 @@ test("edit, approve and export", async () => {
   await t.text("۲۰۲۴ ، APIO ، ۱");
   panel = [...t.messages.keys()].pop();
   assert.ok(t.last().text.includes("🎖 مدال جدید: سال 2024 | APIO | 🥈 نقره 🆕"));
+  await t.tap(panel, "field:medal");
+  await t.text("2023 ، ICPC World Finals ، 4 ، ۲۵");
+  panel = [...t.messages.keys()].pop();
+  assert.ok(t.last().text.includes("سال 2023 | ICPC World Finals | 🎖 شرکت‌کننده | رتبه 25 🆕") || /ICPC World Finals \| [^|]+ \| رتبه 25 🆕/.test(t.last().text));
+  await t.tap(panel, "group:judges");
+  assert.ok(JSON.stringify(t.last().reply_markup).includes("field:atcoder"));
+  await t.tap(panel, "edit_back");
+  await t.tap(panel, "field:atcoder");
+  await t.text("https://atcoder.jp/users/bahamin, other_one");
+  panel = [...t.messages.keys()].pop();
+  assert.ok(t.last().text.includes('<a href="https://atcoder.jp/users/bahamin">bahamin</a> ، <a href="https://atcoder.jp/users/other_one">other_one</a> 🆕'));
+  await t.tap(panel, "field:github");
+  await t.text("@Bahamin-Shafaghi");
+  panel = [...t.messages.keys()].pop();
+  await t.tap(panel, "field:website");
+  await t.text("not a url");
+  assert.match(t.last().text, /نشانی نامعتبر است/);
+  await t.text("https://example.com/me https://blog.example.com");
+  panel = [...t.messages.keys()].pop();
   await t.tap(profile, "edit_cancel");
   assert.match(t.last().text, /این پنل ویرایش دیگر فعال نیست/);
   await t.tap(panel, "edit_submit");
@@ -166,6 +185,10 @@ test("edit, approve and export", async () => {
   const text = cold.last().text;
   assert.ok(text.includes("• سال 2024 | APIO | 🥈 نقره"));
   assert.ok(text.includes("📝 یادداشت: یک یادداشت تازه &lt;b&gt;"));
+  assert.match(text, /• سال 2023 \| ICPC World Finals \| [^\n|]+ 25\n/);
+  assert.ok(text.includes('<a href="https://atcoder.jp/users/other_one">other_one</a>'));
+  assert.ok(text.includes('<a href="https://github.com/Bahamin-Shafaghi">Bahamin-Shafaghi</a>'));
+  assert.ok(text.includes("🌐 وب‌سایت: https://example.com/me ، https://blog.example.com"));
   assert.ok(text.includes('<a href="https://codeforces.com/profile/tourist">tourist</a> ، <a href="https://codeforces.com/profile/Benq">Benq</a>'));
 
   // export: one zip with both files and the change list; the list is emptied afterwards
@@ -175,9 +198,11 @@ test("edit, approve and export", async () => {
   const dir = extractZip(cold.documents[0].bytes);
   const extra = readFileSync(join(dir, "person_extra.csv"), "utf8");
   assert.deepEqual(execFileSync("unzip", ["-Z1", join(dir, "out.zip")]).toString().trim().split("\n").length, 6);
-  assert.ok(extra.startsWith("\ufeffname,highschool,university,codeforces,linkedin,note\r\n"));
-  assert.match(extra, /بهامین شفقی,[^\r]*,tourist Benq,[^\r]*,یک یادداشت تازه <b>\r\n/);
-  assert.match(readFileSync(join(dir, "extra_medals.csv"), "utf8"), /بهامین شفقی,2024,1,APIO\r\n/);
+  assert.ok(extra.startsWith("\ufeffname,highschool,university,codeforces,linkedin,note,atcoder,quera,leetcode,codechef,github,website,telegram,blog\r\n"));
+  assert.match(extra, /بهامین شفقی,[^\r]*,tourist Benq,[^\r]*,یک یادداشت تازه <b>,bahamin other_one,,,,Bahamin-Shafaghi,https:\/\/example.com\/me https:\/\/blog.example.com,,\r\n/);
+  const medalsFile = readFileSync(join(dir, "extra_medals.csv"), "utf8");
+  assert.match(medalsFile, /بهامین شفقی,2024,1,APIO,\r\n/);
+  assert.match(medalsFile, /بهامین شفقی,2023,4,ICPC World Finals,25\r\n/);
   const changes = readFileSync(join(dir, "changes.txt"), "utf8");
   assert.ok(changes.includes("1. بهامین شفقی") && changes.includes("(@admin)") && changes.includes("سال 2024 | APIO | 🥈 نقره"));
   await cold.text("/export", { chat: t.group, from: t.admin });
@@ -248,4 +273,35 @@ test("repo data replaces the KV copy", async () => {
   await legacy.text("جستجو بهامین شفقی");
   assert.match(legacy.last().text, /دبیرستان: Legacy High School/);
   assert.equal(await legacyKv.get(DATA_KEY), legacyRaw);
+});
+
+test("clearing a field from the bot", async () => {
+  const t = await setup();
+  await approve(t, "بهامین شفقی", { github: "octocat", note: "یادداشت" });
+  await t.text("جستجو بهامین شفقی");
+  assert.ok(t.last().text.includes("octocat"));
+
+  let panel = [...t.messages.keys()].pop();
+  await t.tap(panel, "edit");
+  await t.tap(panel, "field:medal");
+  assert.ok(!JSON.stringify(t.last().reply_markup).includes("edit_clear"));
+  await t.tap(panel, "edit_clear");
+  await t.tap(panel, "edit_cancel");
+
+  await t.text("جستجو بهامین شفقی");
+  panel = [...t.messages.keys()].pop();
+  await t.tap(panel, "edit");
+  for (const field of ["github", "note"]) {
+    await t.tap(panel, "field:" + field);
+    assert.ok(JSON.stringify(t.last().reply_markup).includes("edit_clear"));
+    await t.tap(panel, "edit_clear");
+    assert.ok(t.last().text.includes(": — 🆕"));
+  }
+  await t.tap(panel, "edit_submit");
+  const review = [...t.messages.values()].filter((message) => message.chat.id === ADMIN_GROUP).at(-1);
+  await t.text("/approve", { chat: t.group, from: t.admin, reply: review });
+  assert.match(t.last().text, /تأیید شد و اعمال گردید/);
+  await t.text("جستجو بهامین شفقی");
+  assert.ok(!t.last().text.includes("octocat"));
+  assert.ok(!t.last().text.includes("یادداشت"));
 });

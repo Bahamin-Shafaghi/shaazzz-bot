@@ -90,6 +90,30 @@ test("site submissions create approvable admin reviews", async () => {
   assert.match(profile, /سال 2025 \| APIO \| 🥈 نقره/);
 });
 
+test("site submissions carry links, judge accounts and ranked results", async () => {
+  const state = setup();
+  const changes = {
+    atcoder: ["bahamin"], github: ["Bahamin-Shafaghi", "second"], telegram: ["shaazzz_ir"],
+    website: ["https://example.com/a?b=1&c=2"], blog: ["https://blog.example.com"],
+  };
+  const response = await handleSubmit(makeRequest({ name: person, changes, medals: [["2024", 4, "ICPC World Finals", "۲۵"]] }), state.bot, state.kv);
+  assert.equal(response.status, 200);
+  assert.deepEqual(parseReview(state.messages[0].text), [person, changes, [["2024", 4, "ICPC World Finals", "25"]]]);
+  await approveReview(state, state.messages[0], 1);
+  const records = await state.bot.records();
+  assert.deepEqual(records.getExtra(person).github, ["Bahamin-Shafaghi", "second"]);
+  assert.deepEqual(records.people.get(person).extra_medals.at(-1), ["2024", 4, "ICPC World Finals", "25"]);
+  assert.ok(records.getProfile(person).includes('<a href="https://t.me/shaazzz_ir">shaazzz_ir</a>'));
+
+  for (const bad of [
+    { changes: { website: ["javascript:alert(1)"] } }, { changes: { github: ["a b"] } }, { changes: { github: "x" } },
+    { changes: { blog: ['https://x.com/"><b>'] } }, { medals: [["2024", 1, "APIO", "x"]] },
+  ]) {
+    const rejected = await handleSubmit(makeRequest({ name: person, changes: {}, medals: [], ...bad }), state.bot, state.kv);
+    assert.equal(rejected.status, 400, JSON.stringify(bad));
+  }
+});
+
 test("site reviews clear empty fields when approved", async () => {
   const state = setup();
   await handleSubmit(makeRequest({

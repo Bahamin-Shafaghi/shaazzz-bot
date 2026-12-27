@@ -1,4 +1,6 @@
-import { EXTRA_FIELDS, FIRST_SORTED_YEAR, FOOTER, MEDALS, MEDAL_TEXTS, NATIONAL_FIRST_YEAR, RTL } from "./consts.js";
+import {
+  EXTRA_FIELDS, FIRST_SORTED_YEAR, FOOTER, LIST_FIELDS, MEDALS, MEDAL_TEXTS, NATIONAL_FIRST_YEAR, PROFILE_FIELDS, RTL,
+} from "./consts.js";
 import { PersonSearch } from "./search.js";
 import * as utils from "./utils.js";
 
@@ -27,8 +29,9 @@ function base(files) {
   };
   for (const row of utils.parseCsv(files.ioi)) {
     const year = utils.normalize(row.year);
-    for (let i = 1; i <= 4; i++) {
-      const member = row["team_member_" + i];
+    for (const column in row) {
+      const member = row[column];
+      if (!column.startsWith("team_member_") || !utils.normalize(member)) continue;
       const entry = [utils.getIoiName(member), utils.getIoiMedal(member)];
       person(entry[0]).ioi.push([year, entry[1]]);
       ioiYear(year).people.push(entry);
@@ -64,15 +67,15 @@ export class Records {
       return this.people.get(name);
     };
     for (const row of utils.parseCsv(editable.medals)) {
-      person(utils.normalize(row.name)).extra_medals.push([utils.normalize(row.year), parseInt(row.medal_index, 10), row.title]);
+      person(utils.normalize(row.name)).extra_medals.push([
+        utils.normalize(row.year), parseInt(row.medal_index, 10), row.title, ...(utils.normalize(row.rank || "") ? [utils.normalize(row.rank)] : []),
+      ]);
     }
     for (const row of utils.parseCsv(editable.extra)) {
       const data = person(utils.normalize(row.name));
-      data.note = utils.normalize(row.note);
-      data.highschool = utils.normalize(row.highschool);
-      data.linkedin = utils.normalize(row.linkedin);
-      data.codeforces = utils.splitHandles(row.codeforces);
-      data.university = utils.normalize(row.university);
+      for (const field in EXTRA_FIELDS) {
+        data[field] = Object.hasOwn(LIST_FIELDS, field) ? utils.splitHandles(row[field] || "") : utils.normalize(row[field] || "");
+      }
     }
     this.search = new PersonSearch(this.people.keys());
   }
@@ -98,19 +101,17 @@ export class Records {
       ret += "\n";
     }
     for (const medal of data.ioi) ret += RTL + "• سال " + medal[0] + " | " + "IOI" + " | " + MEDAL_TEXTS[medal[1]] + "\n";
-    for (const medal of data.extra_medals) ret += RTL + "• سال " + medal[0] + " | " + utils.escape(medal[2]) + " | " + MEDAL_TEXTS[medal[1]] + "\n";
-    if (data.highschool) ret += RTL + "\n" + "🏫 دبیرستان: " + utils.escape(data.highschool) + "\n";
-    if (data.university) ret += RTL + "\n" + "🎓 دانشگاه: " + utils.escape(data.university) + "\n";
-    if (data.codeforces && data.codeforces.length) ret += RTL + "\n" + "💻 هندل کدفورسز: " + utils.codeforcesLinks(data.codeforces) + "\n";
-    if (data.linkedin) ret += RTL + "\n" + "🔗 لینکدین: " + utils.escape(data.linkedin) + "\n";
-    if (data.note) ret += RTL + "\n" + "📝 یادداشت: " + utils.escape(data.note) + "\n";
+    for (const medal of data.extra_medals) ret += RTL + "• سال " + medal[0] + " | " + utils.escape(medal[2]) + " | " + MEDAL_TEXTS[medal[1]] + (medal[3] ? " " + medal[3] : "") + "\n";
+    for (const field of PROFILE_FIELDS) {
+      if (data[field] && data[field].length) ret += RTL + "\n" + EXTRA_FIELDS[field] + ": " + utils.fieldHtml(field, data[field]) + "\n";
+    }
     return ret + "\n" + FOOTER;
   }
 
   getExtra(name) {
     const data = this.people.get(utils.normalize(name)) || {};
     const extra = {};
-    for (const field in EXTRA_FIELDS) extra[field] = data[field] || (field === "codeforces" ? [] : "");
+    for (const field in EXTRA_FIELDS) extra[field] = data[field] || (Object.hasOwn(LIST_FIELDS, field) ? [] : "");
     return extra;
   }
 

@@ -1,10 +1,10 @@
 import {
-  APPROVE_HINT, EXTRA_FIELDS, MEDAL_PREFIX, MEDAL_TEXTS, NAME_PREFIX, REVIEW_TITLE, RTL, USER_PREFIX,
+  APPROVE_HINT, EXTRA_FIELDS, LIST_FIELDS, MEDAL_PREFIX, MEDAL_TEXTS, NAME_PREFIX, RANK_PREFIX, REVIEW_TITLE, RTL, USER_PREFIX,
 } from "./consts.js";
 import * as utils from "./utils.js";
 
 export function medalLine(medal) {
-  return "سال " + medal[0] + " | " + medal[2] + " | " + MEDAL_TEXTS[medal[1]];
+  return "سال " + medal[0] + " | " + medal[2] + " | " + MEDAL_TEXTS[medal[1]] + (medal[3] ? " | " + RANK_PREFIX + medal[3] : "");
 }
 
 export function reviewText(user, name, changes, medals, { site = false, telegram } = {}) {
@@ -15,8 +15,7 @@ export function reviewText(user, name, changes, medals, { site = false, telegram
     : user.id + (user.username ? " (@" + utils.escape(user.username) + ")" : "");
   ret += RTL + USER_PREFIX + userLine + "\n\n";
   for (const field in changes) {
-    const rendered = field === "codeforces" ? utils.codeforcesLinks(changes[field]) : utils.escape(changes[field]);
-    ret += RTL + EXTRA_FIELDS[field] + ": " + rendered + "\n";
+    ret += RTL + EXTRA_FIELDS[field] + ": " + utils.fieldHtml(field, changes[field]) + "\n";
   }
   for (const medal of medals) ret += RTL + MEDAL_PREFIX + utils.escape(medalLine(medal)) + "\n";
   return ret + "\n" + RTL + APPROVE_HINT;
@@ -32,18 +31,20 @@ export function parseReview(text) {
     if (line.startsWith(NAME_PREFIX) && name === null) {
       name = line.slice(NAME_PREFIX.length);
     } else if (line.startsWith(MEDAL_PREFIX)) {
-      const body = line.slice(MEDAL_PREFIX.length);
+      let body = line.slice(MEDAL_PREFIX.length);
+      const rank = /^(.*) \| رتبه ([0-9]+)$/.exec(body);
+      if (rank) body = rank[1];
       const first = body.indexOf(" | "), last = body.lastIndexOf(" | ");
       if (first === -1 || last === first) throw new Error("bad medal line: " + line);
       const index = MEDAL_TEXTS.indexOf(body.slice(last + 3));
       if (index === -1) throw new Error("bad medal text: " + line);
-      medals.push([body.slice(0, first).replaceAll("سال ", ""), index, body.slice(first + 3, last)]);
+      medals.push([body.slice(0, first).replaceAll("سال ", ""), index, body.slice(first + 3, last), ...(rank ? [rank[2]] : [])]);
     } else {
       for (const field in EXTRA_FIELDS) {
         const prefix = EXTRA_FIELDS[field] + ":";
         if (line.startsWith(prefix)) {
           const value = line.slice(prefix.length).trim();
-          changes[field] = field === "codeforces" ? utils.splitHandles(value) : value;
+          changes[field] = Object.hasOwn(LIST_FIELDS, field) ? utils.splitHandles(value) : value;
         }
       }
     }
@@ -61,18 +62,18 @@ export function applyChanges(records, name, changes) {
   Object.assign(person(records, name), changes);
 }
 
-export function addMedal(records, name, year, medalIndex, title) {
-  person(records, name).extra_medals.push([String(year), parseInt(medalIndex, 10), title]);
+export function addMedal(records, name, year, medalIndex, title, rank) {
+  person(records, name).extra_medals.push([String(year), parseInt(medalIndex, 10), title, ...(rank ? [String(rank)] : [])]);
 }
 
 // The two editable files, rebuilt from records exactly as the Python bot writes them.
 export function editableFiles(records) {
   const fields = Object.keys(EXTRA_FIELDS);
-  const extra = [["name", ...fields]], medals = [["name", "year", "medal_index", "title"]];
+  const extra = [["name", ...fields]], medals = [["name", "year", "medal_index", "title", "rank"]];
   for (const [name, data] of records.people) {
-    const values = fields.map((field) => field === "codeforces" ? (data.codeforces || []).join(" ") : data[field] || "");
+    const values = fields.map((field) => utils.fieldText(field, data[field] || (Object.hasOwn(LIST_FIELDS, field) ? [] : "")));
     if (values.some(Boolean)) extra.push([name, ...values]);
-    for (const medal of data.extra_medals) medals.push([name, ...medal]);
+    for (const medal of data.extra_medals) medals.push([name, medal[0], medal[1], medal[2], medal[3] || ""]);
   }
   return { extra: utils.writeCsv(extra), medals: utils.writeCsv(medals) };
 }

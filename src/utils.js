@@ -1,4 +1,4 @@
-import { CODEFORCES_URL, COUNTRY_CODES, HANDLE_SEPARATOR, MEDALS, NATIONAL_FIRST_YEAR, CATEGORIES } from "./consts.js";
+import { COUNTRY_CODES, HANDLE_SEPARATOR, LIST_FIELDS, MEDALS, NATIONAL_FIRST_YEAR, CATEGORIES } from "./consts.js";
 
 const LETTERS = { "ئ": "ی", "ي": "ی", "ى": "ی", "ك": "ک", "أ": "ا", "إ": "ا", "آ": "ا", "ؤ": "و", "ة": "ه" };
 const DROPPED = /[\u0621\u064b-\u0652\u0670\u200c-\u200f ]/g;
@@ -15,12 +15,16 @@ export function quote(text) {
     .replace(/%2F/g, "/");
 }
 
-export function codeforcesLink(handle) {
-  return '<a href="' + CODEFORCES_URL + quote(handle) + '">' + escape(handle) + "</a>";
+// A field value as HTML: list fields become links, the others plain text.
+export function fieldHtml(field, value) {
+  if (!Object.hasOwn(LIST_FIELDS, field)) return escape(value);
+  const base = LIST_FIELDS[field];
+  return value.map((item) => base ? '<a href="' + base + quote(item) + '">' + escape(item) + "</a>" : escape(item)).join(HANDLE_SEPARATOR);
 }
 
-export function codeforcesLinks(handles) {
-  return handles.map(codeforcesLink).join(HANDLE_SEPARATOR);
+// A field value as plain text.
+export function fieldText(field, value) {
+  return Object.hasOwn(LIST_FIELDS, field) ? value.join(" ") : value;
 }
 
 export function englishDigits(text) {
@@ -52,6 +56,27 @@ export function splitHandles(text) {
 
 export function validHandle(handle) {
   return /^[A-Za-z0-9_.\-]+$/.test(handle);
+}
+
+export function validUrl(url) {
+  return /^https?:\/\/[^\s,،<>"']+$/i.test(url) && url.length <= 200;
+}
+
+// The items of a list field typed by a user (full profile addresses are reduced to the account name), or null if any is invalid.
+export function parseList(field, text) {
+  const base = LIST_FIELDS[field];
+  const items = splitHandles(text).map((item) => {
+    if (!base) return item;
+    const address = item.replace(/^https?:\/\/(www\.)?/i, "");
+    const prefix = base.replace(/^https?:\/\/(www\.)?/i, "");
+    if (address.toLowerCase().startsWith(prefix.toLowerCase())) item = address.slice(prefix.length).replace(/\/+$/, "");
+    return item.replace(/^@/, "");
+  });
+  return validList(field, items) ? [...new Set(items)] : null;
+}
+
+export function validList(field, items) {
+  return items.every((item) => typeof item === "string" && (LIST_FIELDS[field] ? validHandle(item) : validUrl(item)));
 }
 
 export function isDigits(text) {

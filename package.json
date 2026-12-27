@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "data": "node scripts/fetch-data.js",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test"
