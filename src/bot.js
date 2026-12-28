@@ -74,9 +74,9 @@ function startPanel() {
 function helpPanel() {
   return RTL + "<b>ℹ️ راهنما</b>" + "\n\n"
     + RTL + "🔎 جست‌وجوی شخص (با بخشی از نام هم کار می‌کند)" + "\n"
-    + RTL + code(SEARCH_WORD + " امیرعلی عسگری") + "\n\n"
+    + RTL + code(SEARCH_WORD + " بهامین شفقی") + "\n\n"
     + RTL + "🌍 نتایج جهانی یک سال (بدون سال: فهرست سال‌ها)" + "\n"
-    + RTL + code(IOI_WORD + " 2025") + "\n\n"
+    + RTL + code(IOI_WORD + " 2026") + "\n\n"
     + RTL + "🏅 نتایج ملی یک سال یا یک دوره (بدون عدد: فهرست سال‌ها)" + "\n"
     + RTL + code(NATIONAL_WORD + " 1404") + " یا " + code(NATIONAL_WORD + " 35") + "\n\n"
     + FOOTER;
@@ -84,7 +84,7 @@ function helpPanel() {
 
 function searchPanel() {
   return RTL + "🔎 نام را بعد از «" + SEARCH_WORD + "» بنویسید:" + "\n"
-    + RTL + code(SEARCH_WORD + " امیرعلی عسگری") + "\n\n"
+    + RTL + code(SEARCH_WORD + " بهامین شفقی") + "\n\n"
     + FOOTER;
 }
 
