@@ -79,7 +79,7 @@ function extractZip(bytes) {
 }
 
 function fingerprint(files) {
-  return createHash("sha256").update(files.extra + "\0" + files.medals).digest("hex");
+  return createHash("sha256").update(files.extra.replace(/^\ufeff/, "") + "\0" + files.medals.replace(/^\ufeff/, "")).digest("hex");
 }
 
 test("commands, search and year browsing", async () => {

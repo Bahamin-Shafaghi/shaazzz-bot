@@ -77,5 +77,7 @@ export const APPROVED_MARK = "✅ تأیید شد";
 // KV keys
 export const DATA_KEY = "data";
 export const CHANGES_KEY = "changes";
+export const SITE_KEY = "site";
+export const SITE_DATA_URL = "https://raw.githubusercontent.com/shaazzz/site/main/data/results";
 export const EDITING_PREFIX = "editing:";
 export const EDITING_TTL = 7 * 24 * 3600;

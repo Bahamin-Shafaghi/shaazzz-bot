@@ -6,7 +6,8 @@ The five CSV files live in [shaazzz/site](https://github.com/shaazzz/site/tree/m
 `scripts/fetch-data.js` downloads them into `data/` before each deploy (`npm run data` does the same locally, for tests and the Python bot).
 
 - `national_records.csv`, `ioi_records.csv` and `ioi_history.csv` are bundled from `data/` at deploy time.
-- `person_extra.csv` and `extra_medals.csv` start from `data/` and live in Workers KV after the first `/approve`. The KV copy is used until the repository versions change; then it is replaced with the bundled files and approvals since the last `/export` are reapplied.
+- Every 5 minutes (cron trigger in `wrangler.toml`) the Worker downloads the five files from shaazzz/site again and, when they have changed, stores them in KV and uses them in place of the bundled copy. A failed or malformed download leaves the current data in place.
+- `person_extra.csv` and `extra_medals.csv` start from `data/` and live in Workers KV after the first `/approve`. The KV copy is used until the site repository versions change; then it is replaced with the site files and approvals since the last `/export` are reapplied.
 - `/export` (admin group only) sends a zip with the five CSV files plus `changes.txt`, the approvals since the previous `/export`.
 
 The site can submit profile edits with `POST /submit` and JSON `{ name, changes, medals, telegram? }`; accepted submissions go to the admin group for approval.
@@ -25,9 +26,9 @@ and `WEBHOOK_SECRET` (any random string of A-Z a-z 0-9 _ -).
 Stop the Python bot, then open `https://<worker-url>/setup/<WEBHOOK_SECRET>` once to register the webhook.
 
 To sync repository data, run `/export` and upload the zip's `person_extra.csv` and `extra_medals.csv` to
-`data/results/` in shaazzz/site. The Worker picks up changed site data on its next deploy (a push here, or
-Retry deployment in the Cloudflare dashboard). `/export` clears only the approvals log and leaves the KV copy in place until the
-bundled files change. Uploading an older zip, or editing these files on GitHub before uploading the latest zip,
+`data/results/` in shaazzz/site. The Worker picks up changed site data by itself within about 10 minutes
+(or at once on a deploy). `/export` clears only the approvals log and leaves the KV copy in place until the
+site files change. Uploading an older zip, or editing these files on GitHub before uploading the latest zip,
 loses approvals that are only in the bot's latest export; those approvals remain in that zip.
 
 ## Test

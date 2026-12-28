@@ -7,12 +7,13 @@ import { Bot } from "./bot.js";
 import { missingSettings } from "./config.js";
 import { handleData } from "./data.js";
 import { Records } from "./records.js";
+import { currentFiles, syncSite } from "./site.js";
 import { handleSubmit } from "./submit.js";
 
-const files = { national, ioi, history, medals, extra };
+const bundled = { national, ioi, history, medals, extra };
 
 // Parse the fixed files and warm up the search while the Worker starts, not during a request.
-new Records(files).search.getMatching("محمد حسین");
+new Records(bundled).search.getMatching("محمد حسین");
 
 export default {
   async fetch(request, env, ctx) {
@@ -20,6 +21,7 @@ export default {
     if (missing.length) return new Response("shaazzz bot: missing settings: " + missing.join(", "), { status: 500 });
 
     const url = new URL(request.url);
+    const files = await currentFiles(env.DATA, bundled);
     const bot = new Bot({ token: env.TELEGRAM_BOT_TOKEN, adminGroupId: env.TELEGRAM_ADMIN_GROUP_ID, kv: env.DATA, files, api: env.TELEGRAM_API });
 
     if (request.method === "POST" && url.pathname === "/webhook") {
@@ -45,5 +47,10 @@ export default {
     if (url.pathname === "/submit") return handleSubmit(request, bot, env.DATA);
 
     return new Response("shaazzz bot");
+  },
+
+  // every few minutes: pick up changes to the data files in the site repository
+  async scheduled(controller, env) {
+    if (env.DATA) await syncSite(env.DATA, env.DATA_SOURCE);
   },
 };

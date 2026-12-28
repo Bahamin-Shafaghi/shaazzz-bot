@@ -17,7 +17,7 @@ const markup = (rows) => ({ inline_keyboard: rows });
 const editableFingerprints = new WeakMap();
 function editableFingerprint(files) {
   if (!editableFingerprints.has(files)) {
-    const content = new TextEncoder().encode(files.extra + "\0" + files.medals);
+    const content = new TextEncoder().encode(files.extra.replace(/^\ufeff/, "") + "\0" + files.medals.replace(/^\ufeff/, ""));
     const digest = globalThis.crypto.subtle.digest("SHA-256", content).then((hash) =>
       Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""));
     editableFingerprints.set(files, digest);
@@ -183,7 +183,7 @@ export class Bot {
 
   /* ----- storage ----- */
 
-  // The two editable files live in KV until the bundled versions change.
+  // The two editable files live in KV until the versions in the site repository change.
   async records() {
     const raw = await this.kv.get(DATA_KEY);
     const base = await editableFingerprint(this.files);

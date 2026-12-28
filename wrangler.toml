@@ -2,7 +2,11 @@ name = "shaazzz-bot"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-# data is downloaded from the site repository before each deploy
+# data is downloaded from the site repository before each deploy,
+# and the running Worker checks the site repository for changes every 5 minutes
+[triggers]
+crons = ["*/5 * * * *"]
+
 [build]
 command = "node scripts/fetch-data.js"
 
