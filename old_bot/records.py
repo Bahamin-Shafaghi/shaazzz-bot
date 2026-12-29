@@ -111,7 +111,7 @@ class recordLoader:
         if self.person_data[name].get("highschool", ""):
             ret += RTL + "\n" + "🏫 دبیرستان: " + html.escape(self.person_data[name]["highschool"]) + "\n"
         if self.person_data[name].get("university", ""):
-            ret += RTL + "\n" + "🎓 دانشگاه: " + html.escape(self.person_data[name]["university"]) + "\n"
+            ret += RTL + "\n" + "🎓 رشته و دانشگاه: " + html.escape(self.person_data[name]["university"]) + "\n"
         if self.person_data[name].get("codeforces", []):
             ret += RTL + "\n" + "💻 هندل کدفورسز: " + utils.codeforces_links(self.person_data[name]["codeforces"]) + "\n"
         if self.person_data[name].get("linkedin", ""):

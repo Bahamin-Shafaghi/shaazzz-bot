@@ -305,3 +305,46 @@ test("clearing a field from the bot", async () => {
   assert.ok(!t.last().text.includes("octocat"));
   assert.ok(!t.last().text.includes("یادداشت"));
 });
+
+test("disapproving a request", async () => {
+  const t = await setup();
+  await t.text("جستجو بهامین شفقی");
+  const panel = [...t.messages.keys()].pop();
+  await t.tap(panel, "edit");
+  await t.tap(panel, "field:university");
+  await t.text("Rejected University");
+  await t.tap([...t.messages.keys()].pop(), "edit_submit");
+  const review = [...t.messages.values()].filter((message) => message.chat.id === ADMIN_GROUP).at(-1);
+  assert.ok(review.text.includes("/approve") && review.text.includes("/disapprove"));
+  assert.match(review.text, /رشته و دانشگاه: Rejected University/);
+
+  await t.text("/disapprove", { chat: t.group, from: t.user, reply: review });
+  await t.text("/disapprove", { chat: t.group, from: t.admin });
+  assert.match(t.last().text, /ریپلای کنید/);
+  await t.text("/disapprove@shaazzz_bot", { chat: t.group, from: t.admin, reply: review });
+  assert.match(t.last().text, /درخواست رد شد/);
+  const marked = t.messages.get(review.message_id);
+  assert.ok(marked.text.includes("❌ رد شد") && !marked.text.includes("/approve") && !marked.text.includes("/disapprove"));
+
+  await t.text("/approve", { chat: t.group, from: t.admin, reply: marked });
+  assert.match(t.last().text, /قبلاً رد شده/);
+  await t.text("جستجو بهامین شفقی");
+  assert.ok(!t.last().text.includes("Rejected University"));
+  assert.equal(await t.kv.get(CHANGES_KEY), null);
+
+  // an approved request cannot be rejected afterwards
+  await approve(t, "بهامین شفقی", { quera: "pcg4wx" });
+  const approved = [...t.messages.values()].filter((message) => message.chat.id === ADMIN_GROUP && message.text.includes("✅ تأیید شد") && message.text.includes("pcg4wx")).at(-1);
+  await t.text("/disapprove", { chat: t.group, from: t.admin, reply: approved });
+  assert.match(t.last().text, /قبلاً تأیید شده/);
+  await t.text("جستجو بهامین شفقی");
+  assert.ok(t.last().text.includes('<a href="https://quera.org/profile/pcg4wx">بهامین شفقی</a>'));
+
+  // a review message sent before the label changed is still approved
+  const old = review.text.replace("رشته و دانشگاه", "دانشگاه").replace("❌ رد شد", "برای تأیید، به این پیام پاسخ دهید: /approve").replace("Rejected", "Old Label");
+  const oldReview = { ...review, message_id: 9000, text: old, entities: [] };
+  t.messages.set(9000, oldReview);
+  await t.text("/approve", { chat: t.group, from: t.admin, reply: oldReview });
+  await t.text("جستجو بهامین شفقی");
+  assert.match(t.last().text, /رشته و دانشگاه: Old Label University/);
+});

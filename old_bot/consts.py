@@ -15,7 +15,7 @@ MATCHING_THRESHOLD = 0.6
 MATCHING_COUNT = 5
 EXTRA_FIELDS = {
     "highschool": "🏫 دبیرستان",
-    "university": "🎓 دانشگاه",
+    "university": "🎓 رشته و دانشگاه",
     "codeforces": "💻 هندل کدفورسز",
     "linkedin": "🔗 لینکدین",
     "note": "📝 یادداشت",

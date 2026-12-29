@@ -1,4 +1,4 @@
-import { COUNTRY_CODES, HANDLE_SEPARATOR, LIST_FIELDS, MEDALS, NATIONAL_FIRST_YEAR, CATEGORIES } from "./consts.js";
+import { COUNTRY_CODES, HANDLE_SEPARATOR, LIST_FIELDS, MEDALS, NAMED_LINK_FIELDS, NATIONAL_FIRST_YEAR, CATEGORIES } from "./consts.js";
 
 const LETTERS = { "ئ": "ی", "ي": "ی", "ى": "ی", "ك": "ک", "أ": "ا", "إ": "ا", "آ": "ا", "ؤ": "و", "ة": "ه" };
 const DROPPED = /[\u0621\u064b-\u0652\u0670\u200c-\u200f ]/g;
@@ -16,10 +16,12 @@ export function quote(text) {
 }
 
 // A field value as HTML: list fields become links, the others plain text.
-export function fieldHtml(field, value) {
+// name: on a profile, the person's name, shown as the text of links whose handle is an opaque id (Quera)
+export function fieldHtml(field, value, name) {
   if (!Object.hasOwn(LIST_FIELDS, field)) return escape(value);
   const base = LIST_FIELDS[field];
-  return value.map((item) => base ? '<a href="' + base + quote(item) + '">' + escape(item) + "</a>" : escape(item)).join(HANDLE_SEPARATOR);
+  const text = (item, index) => name && NAMED_LINK_FIELDS.includes(field) ? name + (index ? " (" + (index + 1) + ")" : "") : item;
+  return value.map((item, index) => base ? '<a href="' + base + quote(item) + '">' + escape(text(item, index)) + "</a>" : escape(item)).join(HANDLE_SEPARATOR);
 }
 
 // A field value as plain text.

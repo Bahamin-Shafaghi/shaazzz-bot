@@ -103,7 +103,7 @@ export class Records {
     for (const medal of data.ioi) ret += RTL + "• سال " + medal[0] + " | " + "IOI" + " | " + MEDAL_TEXTS[medal[1]] + "\n";
     for (const medal of data.extra_medals) ret += RTL + "• سال " + medal[0] + " | " + utils.escape(medal[2]) + " | " + MEDAL_TEXTS[medal[1]] + (medal[3] ? " " + medal[3] : "") + "\n";
     for (const field of PROFILE_FIELDS) {
-      if (data[field] && data[field].length) ret += RTL + "\n" + EXTRA_FIELDS[field] + ": " + utils.fieldHtml(field, data[field]) + "\n";
+      if (data[field] && data[field].length) ret += RTL + "\n" + EXTRA_FIELDS[field] + ": " + utils.fieldHtml(field, data[field], name) + "\n";
     }
     return ret + "\n" + FOOTER;
   }

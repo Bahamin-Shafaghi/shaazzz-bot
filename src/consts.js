@@ -18,7 +18,7 @@ export const MATCHING_COUNT = 5;
 // Columns of person_extra.csv, in file order.
 export const EXTRA_FIELDS = {
   highschool: "🏫 دبیرستان",
-  university: "🎓 دانشگاه",
+  university: "🎓 رشته و دانشگاه",
   codeforces: "💻 هندل کدفورسز",
   linkedin: "🔗 لینکدین",
   note: "📝 یادداشت",
@@ -44,12 +44,15 @@ export const LIST_FIELDS = {
   blog: "",
 };
 export const INFO_FIELDS = ["highschool", "university", "note"];
+export const NAMED_LINK_FIELDS = ["quera"];
 export const JUDGE_FIELDS = ["codeforces", "atcoder", "quera", "leetcode", "codechef"];
 export const LINK_FIELDS = ["linkedin", "github", "website", "telegram", "blog"];
 export const PROFILE_FIELDS = ["highschool", "university", ...JUDGE_FIELDS, ...LINK_FIELDS, "note"];
 export const MAX_LIST_ITEMS = 10;
 export const MAX_TEXT_LENGTH = 300;
 export const MAX_TITLE_LENGTH = 100;
+// labels of earlier versions, still read from review messages sent before the change
+export const OLD_LABELS = { "🎓 دانشگاه": "university" };
 export const RANK_PREFIX = "رتبه ";
 export const RTL = "\u200f";
 export const COUNTRY_CODES = {
@@ -73,6 +76,8 @@ export const USER_PREFIX = "🆔 کاربر: ";
 export const MEDAL_PREFIX = "🎖 مدال جدید: ";
 export const APPROVE_HINT = "برای تأیید، به این پیام پاسخ دهید: /approve";
 export const APPROVED_MARK = "✅ تأیید شد";
+export const REJECT_HINT = "برای رد: /disapprove";
+export const REJECTED_MARK = "❌ رد شد";
 
 // KV keys
 export const DATA_KEY = "data";

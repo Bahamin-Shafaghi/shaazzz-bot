@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { REJECT_HINT, RTL } from "../src/consts.js";
 import * as editor from "../src/edit.js";
 import { Records } from "../src/records.js";
 import { textHtml } from "../src/telegram.js";
@@ -42,7 +43,8 @@ test("search", () => {
 test("review messages, approval and the written files", () => {
   const edited = new Records(files());
   for (const review of expected.reviews) {
-    const html = editor.reviewText(review.user, review.name, review.changes, review.medals);
+    // the Python bot has no /disapprove hint
+    const html = editor.reviewText(review.user, review.name, review.changes, review.medals).replace("\n" + RTL + REJECT_HINT, "");
     assert.equal(html, review.html);
     const message = parseHtml(html);
     assert.equal(textHtml(message.text, message.entities, 0, escape), html);

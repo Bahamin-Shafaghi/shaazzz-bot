@@ -1,7 +1,7 @@
 import {
   APPROVED_MARK, APPROVE_HINT, CHANGES_FILE, CHANGES_KEY, DATA_KEY, EDITING_PREFIX, EDITING_TTL, EXTRA_FIELDS,
   EXTRA_MEDALS_FILE, FOOTER, INFO_FIELDS, IOI_HISTORY_FILE, IOI_RECORDS_FILE, IOI_WORD, JUDGE_FIELDS, LINK_FIELDS, LIST_FIELDS, MAX_LIST_ITEMS, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH,
-  MEDAL_PREFIX, MEDAL_TEXTS, NATIONAL_RECORDS_FILE, NATIONAL_WORD, PERSON_EXTRA_FILE, RTL, SEARCH_WORD,
+  MEDAL_PREFIX, MEDAL_TEXTS, NATIONAL_RECORDS_FILE, NATIONAL_WORD, PERSON_EXTRA_FILE, REJECTED_MARK, REJECT_HINT, RTL, SEARCH_WORD,
   YEARS_PER_ROW,
 } from "./consts.js";
 import * as editor from "./edit.js";
@@ -270,6 +270,7 @@ export class Bot {
     if (await this.onEditInput(message)) return;
     const command = await this.command(message);
     if (command === "approve" && message.chat.id === this.adminGroupId) return this.approve(message);
+    if (command === "disapprove" && message.chat.id === this.adminGroupId) return this.disapprove(message);
     if (command === "export" && message.chat.id === this.adminGroupId) return this.exportChanges(message);
     if (command === "start") return this.send(message, startPanel(), defaultButtons(), true);
     if (command === "help") return this.send(message, helpPanel(), defaultButtons(), true);
@@ -385,23 +386,49 @@ export class Bot {
     return this.edit(query, RTL + "✅ تغییرات ثبت شد. پس از تأیید مدیران اعمال می‌شود." + "\n\n" + FOOTER, defaultButtons());
   }
 
-  // /approve as a reply to a review message in the admin group. The changes are read back from the
-  // replied message itself, which is then marked as approved so a second /approve is ignored.
-  async approve(message) {
+  // The review message a command replies to, closed with the given mark so it cannot be decided twice.
+  // Returns the parsed request, or null when the command should do nothing more.
+  async decide(message, mark) {
     const replied = message.reply_to_message;
     if (!replied || !replied.from || replied.from.id !== this.telegram.id) {
-      return this.send(message, RTL + "روی پیام درخواست ویرایش ریپلای کنید.");
+      await this.send(message, RTL + "روی پیام درخواست ویرایش ریپلای کنید.");
+      return null;
     }
     const parsed = editor.parseReview(replied.text);
-    if (parsed === null) return this.send(message, RTL + "این پیام درخواست ویرایش معتبری نیست.");
-    if (replied.text.includes(APPROVED_MARK)) return;
-    const marked = textHtml(replied.text, replied.entities || [], 0, escape).replaceAll(APPROVE_HINT, APPROVED_MARK);
+    if (parsed === null) {
+      await this.send(message, RTL + "این پیام درخواست ویرایش معتبری نیست.");
+      return null;
+    }
+    if (replied.text.includes(mark)) return null;
+    if (replied.text.includes(APPROVED_MARK)) {
+      await this.send(message, RTL + "این درخواست قبلاً تأیید شده است.");
+      return null;
+    }
+    if (replied.text.includes(REJECTED_MARK)) {
+      await this.send(message, RTL + "این درخواست قبلاً رد شده است.");
+      return null;
+    }
+    const marked = textHtml(replied.text, replied.entities || [], 0, escape)
+      .replaceAll("\n" + RTL + REJECT_HINT, "").replaceAll(APPROVE_HINT, mark);
     try {
       await this.telegram.editMessageText(replied.chat.id, replied.message_id, marked, { html: true });
     } catch (error) {
-      if (error instanceof TelegramError && error.badRequest) return;
+      if (error instanceof TelegramError && error.badRequest) return null;
       throw error;
     }
+    return parsed;
+  }
+
+  // /disapprove as a reply to a review message in the admin group: closes the request without applying it.
+  async disapprove(message) {
+    if (await this.decide(message, REJECTED_MARK)) return this.send(message, RTL + "❌ درخواست رد شد.");
+  }
+
+  // /approve as a reply to a review message in the admin group. The changes are read back from the
+  // replied message itself, which is then marked as approved so a second /approve is ignored.
+  async approve(message) {
+    const parsed = await this.decide(message, APPROVED_MARK);
+    if (!parsed) return;
     const [name, changes, medals] = parsed;
     const records = await this.records();
     if (Object.keys(changes).length) editor.applyChanges(records, name, changes);

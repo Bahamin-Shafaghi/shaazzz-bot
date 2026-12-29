@@ -1,5 +1,5 @@
 import {
-  APPROVE_HINT, EXTRA_FIELDS, LIST_FIELDS, MEDAL_PREFIX, MEDAL_TEXTS, NAME_PREFIX, RANK_PREFIX, REVIEW_TITLE, RTL, USER_PREFIX,
+  APPROVE_HINT, EXTRA_FIELDS, LIST_FIELDS, MEDAL_PREFIX, MEDAL_TEXTS, NAME_PREFIX, OLD_LABELS, RANK_PREFIX, REJECT_HINT, REVIEW_TITLE, RTL, USER_PREFIX,
 } from "./consts.js";
 import * as utils from "./utils.js";
 
@@ -18,7 +18,7 @@ export function reviewText(user, name, changes, medals, { site = false, telegram
     ret += RTL + EXTRA_FIELDS[field] + ": " + utils.fieldHtml(field, changes[field]) + "\n";
   }
   for (const medal of medals) ret += RTL + MEDAL_PREFIX + utils.escape(medalLine(medal)) + "\n";
-  return ret + "\n" + RTL + APPROVE_HINT;
+  return ret + "\n" + RTL + APPROVE_HINT + "\n" + RTL + REJECT_HINT;
 }
 
 // Inverse of reviewText, run on the plain text of the review message.
@@ -40,8 +40,9 @@ export function parseReview(text) {
       if (index === -1) throw new Error("bad medal text: " + line);
       medals.push([body.slice(0, first).replaceAll("سال ", ""), index, body.slice(first + 3, last), ...(rank ? [rank[2]] : [])]);
     } else {
-      for (const field in EXTRA_FIELDS) {
-        const prefix = EXTRA_FIELDS[field] + ":";
+      const labels = [...Object.entries(EXTRA_FIELDS).map(([field, label]) => [label, field]), ...Object.entries(OLD_LABELS)];
+      for (const [label, field] of labels) {
+        const prefix = label + ":";
         if (line.startsWith(prefix)) {
           const value = line.slice(prefix.length).trim();
           changes[field] = Object.hasOwn(LIST_FIELDS, field) ? utils.splitHandles(value) : value;
