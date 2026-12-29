@@ -1,5 +1,5 @@
 import {
-  APPROVED_MARK, APPROVE_HINT, CHANGES_FILE, CHANGES_KEY, DATA_KEY, EDITING_PREFIX, EDITING_TTL, EXTRA_FIELDS,
+  APPROVED_MARK, APPROVE_HINT, CHANGES_FILE, CHANGES_KEY, DATA_KEY, MAX_PENDING_SHOWN, PENDING_KEY, REMOVE_PREFIX, EDITING_PREFIX, EDITING_TTL, EXTRA_FIELDS,
   EXTRA_MEDALS_FILE, FOOTER, INFO_FIELDS, IOI_HISTORY_FILE, IOI_RECORDS_FILE, IOI_WORD, JUDGE_FIELDS, LINK_FIELDS, LIST_FIELDS, MAX_LIST_ITEMS, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH,
   MEDAL_PREFIX, MEDAL_TEXTS, NATIONAL_RECORDS_FILE, NATIONAL_WORD, PERSON_EXTRA_FILE, REJECTED_MARK, REJECT_HINT, RTL, SEARCH_WORD,
   YEARS_PER_ROW,
@@ -47,16 +47,26 @@ function yearsButtons(records, competition) {
 
 const GROUPS = { judges: ["💻 حساب‌های جاج", JUDGE_FIELDS], links: ["🔗 لینک‌ها", LINK_FIELDS] };
 
-function editButtons() {
+function editButtons(records, editing) {
   const fields = INFO_FIELDS.map((field) => button(EXTRA_FIELDS[field], "field:" + field));
   for (const group in GROUPS) fields.push(button(GROUPS[group][0], "group:" + group));
   fields.push(button("🎖 مدال جدید", "field:medal"));
+  if (records.getExtraMedals(editing.name).length) fields.push(button("🗑 حذف مدال", "medal_remove"));
   return markup([...chunks(fields, 2), [button("❌ لغو", "edit_cancel"), button("✅ ثبت", "edit_submit")]]);
 }
 
 function groupButtons(group) {
   const fields = GROUPS[group][1].map((field) => button(EXTRA_FIELDS[field], "field:" + field));
   return markup([...chunks(fields, 2), [button("‹ بازگشت", "edit_back")]]);
+}
+
+const isRemoved = (editing, medal) => (editing.removals || []).some((item) => editor.sameMedal(item, medal));
+
+// The person's results in other competitions; tapping one marks it for removal, or unmarks it.
+function removeButtons(records, editing) {
+  const medals = records.getExtraMedals(editing.name).map((medal, index) =>
+    [button((isRemoved(editing, medal) ? "↩️ " : "🗑 ") + editor.medalLine(medal), "unmedal:" + index)]);
+  return markup([...medals, [button("‹ بازگشت", "edit_back")]]);
 }
 
 /* ---------- texts ---------- */
@@ -111,8 +121,15 @@ function editPanel(records, editing) {
   }
   if (editing.medals.length) ret += "\n";
   for (const medal of editing.medals) ret += RTL + MEDAL_PREFIX + escape(editor.medalLine(medal)) + " 🆕" + "\n";
+  if (!editing.medals.length && (editing.removals || []).length) ret += "\n";
+  for (const medal of editing.removals || []) ret += RTL + REMOVE_PREFIX + escape(editor.medalLine(medal)) + " 🆕" + "\n";
   ret += "\n" + RTL + "برای تغییر هر مورد روی دکمهٔ آن بزنید. تغییرات بعد از «ثبت» و تأیید مدیران اعمال می‌شوند." + "\n";
   return ret + "\n" + FOOTER;
+}
+
+function removePanel() {
+  return RTL + "🗑 نتیجه‌ای را که باید حذف شود انتخاب کنید. با انتخاب دوباره، حذف آن لغو می‌شود." + "\n"
+    + RTL + "نتایج INOI و IOI قابل حذف نیستند.";
 }
 
 function waitingPanel(field) {
@@ -164,6 +181,7 @@ function changesText(changes) {
       ret += "   " + EXTRA_FIELDS[field] + ": " + utils.fieldText(field, value) + "\n";
     }
     for (const medal of change.medals) ret += "   " + MEDAL_PREFIX + editor.medalLine(medal) + "\n";
+    for (const medal of change.removals || []) ret += "   " + REMOVE_PREFIX + editor.medalLine(medal) + "\n";
   });
   return ret;
 }
@@ -201,10 +219,7 @@ export class Bot {
 
     const records = new Records(this.files, this.files);
     const changes = await this.getChanges();
-    for (const change of changes) {
-      if (Object.keys(change.changes).length) editor.applyChanges(records, change.name, change.changes);
-      for (const medal of change.medals) editor.addMedal(records, change.name, ...medal);
-    }
+    for (const change of changes) editor.applyRequest(records, change.name, change.changes, change.medals, change.removals);
     if (changes.length) {
       await this.saveRecords(records);
     } else {
@@ -229,6 +244,25 @@ export class Bot {
 
   setEditing(userId, editing) {
     return this.kv.put(EDITING_PREFIX + userId, JSON.stringify(editing), { expirationTtl: EDITING_TTL });
+  }
+
+  // Review messages in the admin group that are neither approved nor rejected yet: [{ id, name, time, site }]
+  async getPending() {
+    const raw = await this.kv.get(PENDING_KEY);
+    return raw ? JSON.parse(raw) : [];
+  }
+
+  async sendReview(review, name, site) {
+    const sent = await this.telegram.sendMessage(this.adminGroupId, review, { html: true });
+    const pending = await this.getPending();
+    pending.push({ id: sent.message_id, name, time: new Date().toISOString(), site });
+    await this.kv.put(PENDING_KEY, JSON.stringify(pending));
+  }
+
+  async closePending(messageId) {
+    const pending = await this.getPending();
+    const left = pending.filter((item) => item.id !== messageId);
+    if (left.length !== pending.length) await this.kv.put(PENDING_KEY, JSON.stringify(left));
   }
 
   deleteEditing(userId) {
@@ -271,6 +305,7 @@ export class Bot {
     const command = await this.command(message);
     if (command === "approve" && message.chat.id === this.adminGroupId) return this.approve(message);
     if (command === "disapprove" && message.chat.id === this.adminGroupId) return this.disapprove(message);
+    if (command === "pending" && message.chat.id === this.adminGroupId) return this.pending(message);
     if (command === "export" && message.chat.id === this.adminGroupId) return this.exportChanges(message);
     if (command === "start") return this.send(message, startPanel(), defaultButtons(), true);
     if (command === "help") return this.send(message, helpPanel(), defaultButtons(), true);
@@ -367,21 +402,22 @@ export class Bot {
     }
     editing.waiting = null;
     await this.disablePanel(editing, RTL + "✅ ارسال شد.");
-    const panel = await this.telegram.sendMessage(editing.chat_id, editPanel(await this.records(), editing), { keyboard: editButtons(), html: true });
+    const panel = await this.telegram.sendMessage(editing.chat_id, editPanel(await this.records(), editing), { keyboard: editButtons(await this.records(), editing), html: true });
     editing.message_id = panel.message_id;
     await this.setEditing(message.from.id, editing);
     return true;
   }
 
   async submitEdit(query, editing) {
-    if (!Object.keys(editing.changes).length && !editing.medals.length) {
+    const removals = editing.removals || [];
+    if (!Object.keys(editing.changes).length && !editing.medals.length && !removals.length) {
       await this.telegram.call("answerCallbackQuery", { callback_query_id: query.id, text: "هنوز تغییری نداده‌اید.", show_alert: true });
       return;
     }
     if (!this.adminGroupId) {
       return this.edit(query, RTL + "امکان ویرایش فعلاً فعال نیست." + "\n\n" + FOOTER, defaultButtons());
     }
-    await this.telegram.sendMessage(this.adminGroupId, editor.reviewText(query.from, editing.name, editing.changes, editing.medals), { html: true });
+    await this.sendReview(editor.reviewText(query.from, editing.name, editing.changes, editing.medals, { removals }), editing.name, false);
     await this.deleteEditing(query.from.id);
     return this.edit(query, RTL + "✅ تغییرات ثبت شد. پس از تأیید مدیران اعمال می‌شود." + "\n\n" + FOOTER, defaultButtons());
   }
@@ -416,6 +452,7 @@ export class Bot {
       if (error instanceof TelegramError && error.badRequest) return null;
       throw error;
     }
+    await this.closePending(replied.message_id);
     return parsed;
   }
 
@@ -429,15 +466,30 @@ export class Bot {
   async approve(message) {
     const parsed = await this.decide(message, APPROVED_MARK);
     if (!parsed) return;
-    const [name, changes, medals] = parsed;
+    const [name, changes, medals, removals] = parsed;
     const records = await this.records();
-    if (Object.keys(changes).length) editor.applyChanges(records, name, changes);
-    for (const medal of medals) editor.addMedal(records, name, ...medal);
+    editor.applyRequest(records, name, changes, medals, removals);
     await this.saveRecords(records);
     const log = await this.getChanges();
-    log.push({ time: new Date().toISOString(), name, changes, medals, admin: { id: message.from.id, username: message.from.username } });
+    log.push({ time: new Date().toISOString(), name, changes, medals, removals, admin: { id: message.from.id, username: message.from.username } });
     await this.kv.put(CHANGES_KEY, JSON.stringify(log));
     return this.send(message, RTL + "✅ تأیید شد و اعمال گردید.");
+  }
+
+  // /pending in the admin group: links to the review messages that are still undecided.
+  async pending(message) {
+    const pending = await this.getPending();
+    if (!pending.length) return this.send(message, RTL + "✅ درخواست تعیین‌وضعیت‌نشده‌ای وجود ندارد.");
+    // messages of a supergroup (-100...) have links; a basic group's do not
+    const group = String(this.adminGroupId);
+    const link = (item) => group.startsWith("-100")
+      ? '<a href="https://t.me/c/' + group.slice(4) + "/" + item.id + '">' + escape(item.name) + "</a>" : escape(item.name);
+    let ret = RTL + "<b>📋 درخواست‌های تعیین‌وضعیت‌نشده: " + pending.length + "</b>" + "\n\n";
+    pending.slice(0, MAX_PENDING_SHOWN).forEach((item, index) => {
+      ret += RTL + (index + 1) + ". " + link(item) + " — " + (item.site ? "سایت" : "بات") + " — " + item.time.slice(0, 10) + "\n";
+    });
+    if (pending.length > MAX_PENDING_SHOWN) ret += "\n" + RTL + "و " + (pending.length - MAX_PENDING_SHOWN) + " درخواست دیگر";
+    return this.send(message, ret, undefined, true);
   }
 
   // /export in the admin group: a zip with the five data files and the approvals since the last export.
@@ -462,6 +514,11 @@ export class Bot {
   }
 
   /* ----- buttons ----- */
+
+  async editPanel(query, editing) {
+    const records = await this.records();
+    return this.edit(query, editPanel(records, editing), editButtons(records, editing), true);
+  }
 
   async onButton(query) {
     try {
@@ -504,9 +561,9 @@ export class Bot {
       if (old) await this.disablePanel(old);
       const editing = { name, changes: {}, medals: [], waiting: null, chat_id: query.message.chat.id, message_id: query.message.message_id };
       await this.setEditing(query.from.id, editing);
-      return this.edit(query, editPanel(records, editing), editButtons(), true);
+      return this.edit(query, editPanel(records, editing), editButtons(records, editing), true);
     }
-    if (data.startsWith("field:") || data.startsWith("group:") || data === "edit_back" || data === "edit_clear" || data === "edit_cancel" || data === "edit_submit") {
+    if (data.startsWith("field:") || data.startsWith("group:") || data.startsWith("unmedal:") || data === "medal_remove" || data === "edit_back" || data === "edit_clear" || data === "edit_cancel" || data === "edit_submit") {
       const editing = await this.getEditing(query.from.id);
       if (!editing || editing.message_id !== query.message.message_id) {
         return this.edit(query, RTL + "این پنل ویرایش دیگر فعال نیست." + "\n\n" + FOOTER, defaultButtons());
@@ -521,9 +578,18 @@ export class Bot {
         editing.changes[editing.waiting] = Object.hasOwn(LIST_FIELDS, editing.waiting) ? [] : "";
         editing.waiting = null;
         await this.setEditing(query.from.id, editing);
-        return this.edit(query, editPanel(await this.records(), editing), editButtons(), true);
+        return this.editPanel(query, editing);
       }
-      if (data === "edit_back") return this.edit(query, editPanel(await this.records(), editing), editButtons(), true);
+      if (data === "edit_back") return this.editPanel(query, editing);
+      if (data === "medal_remove") return this.edit(query, removePanel(), removeButtons(await this.records(), editing));
+      if (data.startsWith("unmedal:")) {
+        const medal = (await this.records()).getExtraMedals(editing.name)[parseInt(data.slice(8), 10)];
+        if (!medal) return this.editPanel(query, editing);
+        const removals = editing.removals || [];
+        editing.removals = isRemoved(editing, medal) ? removals.filter((item) => !editor.sameMedal(item, medal)) : [...removals, medal];
+        await this.setEditing(query.from.id, editing);
+        return this.editPanel(query, editing);
+      }
       if (data.startsWith("group:")) {
         if (!Object.hasOwn(GROUPS, data.slice(6))) return;
         return this.edit(query, editPanel(await this.records(), editing), groupButtons(data.slice(6)), true);

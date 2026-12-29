@@ -108,6 +108,11 @@ export class Records {
     return ret + "\n" + FOOTER;
   }
 
+  // results in other competitions, the only ones that can be edited
+  getExtraMedals(name) {
+    return (this.people.get(utils.normalize(name)) || { extra_medals: [] }).extra_medals;
+  }
+
   getExtra(name) {
     const data = this.people.get(utils.normalize(name)) || {};
     const extra = {};

@@ -9,6 +9,8 @@ The five CSV files live in [shaazzz/site](https://github.com/shaazzz/site/tree/m
 - Every 5 minutes (cron trigger in `wrangler.toml`) the Worker downloads the five files from shaazzz/site again and, when they have changed, stores them in KV and uses them in place of the bundled copy. A failed or malformed download leaves the current data in place.
 - `person_extra.csv` and `extra_medals.csv` start from `data/` and live in Workers KV after the first `/approve`. The KV copy is used until the site repository versions change; then it is replaced with the site files and approvals since the last `/export` are reapplied.
 - `/approve` and `/disapprove` (admin group only, as a reply to a review message) apply or reject a requested edit. A rejected request changes nothing and can no longer be approved.
+- `/pending` (admin group only) lists the requests that are neither approved nor rejected yet, each linked to its review message. Only requests sent after this command was added are tracked.
+- An edit can also remove a result of another competition (`extra_medals.csv`). INOI and IOI results cannot be removed.
 - `/export` (admin group only) sends a zip with the five CSV files plus `changes.txt`, the approvals since the previous `/export`.
 
 The site can submit profile edits with `POST /submit` and JSON `{ name, changes, medals, telegram? }`; accepted submissions go to the admin group for approval.

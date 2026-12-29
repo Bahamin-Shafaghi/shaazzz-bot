@@ -45,14 +45,25 @@ function validate(body) {
     medals.push([normalizedYear, medalIndex, normalizedTitle, ...(rank ? [rank] : [])]);
   }
 
+  // results to delete: [year, medal index, title, rank?], as shown on the profile
+  const removals = [];
+  if (body.removals !== undefined) {
+    if (!Array.isArray(body.removals) || body.removals.length > 20) return null;
+    for (const medal of body.removals) {
+      if (!Array.isArray(medal) || medal.length < 3 || medal.length > 4) return null;
+      if (typeof medal[0] !== "string" || !Number.isInteger(medal[1]) || typeof medal[2] !== "string") return null;
+      if (medal.length === 4 && typeof medal[3] !== "string") return null;
+      removals.push(medal);
+    }
+  }
+
   let telegram;
   if (body.telegram !== undefined) {
     if (typeof body.telegram !== "string") return null;
     telegram = utils.singleLine(body.telegram);
     if (telegram.length > 64) return null;
   }
-  if (!Object.keys(changes).length && !medals.length) return null;
-  return { name, changes, medals, telegram };
+  return { name, changes, medals, removals, telegram };
 }
 
 async function allowSubmission(kv, ip) {
@@ -98,7 +109,12 @@ export async function handleSubmit(request, bot, kv) {
   }
   const submission = validate(body);
   if (!submission) return invalid(origin);
-  if (!(await bot.records()).people.has(submission.name)) return invalid(origin);
+  const records = await bot.records();
+  if (!records.people.has(submission.name)) return invalid(origin);
+  // only results the person really has, in the bot's own form
+  const existing = records.getExtraMedals(submission.name);
+  submission.removals = existing.filter((medal) => submission.removals.some((item) => editor.sameMedal(item, medal)));
+  if (!Object.keys(submission.changes).length && !submission.medals.length && !submission.removals.length) return invalid(origin);
 
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   if (!(await allowSubmission(kv, ip))) {
@@ -108,7 +124,8 @@ export async function handleSubmit(request, bot, kv) {
   const review = editor.reviewText(null, submission.name, submission.changes, submission.medals, {
     site: true,
     telegram: submission.telegram,
+    removals: submission.removals,
   });
-  await bot.telegram.sendMessage(bot.adminGroupId, review, { html: true });
+  await bot.sendReview(review, submission.name, true);
   return response(origin, 200, { ok: true });
 }

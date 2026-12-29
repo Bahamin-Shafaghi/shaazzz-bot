@@ -74,6 +74,7 @@ export const REVIEW_TITLE = "📝 درخواست ویرایش";
 export const NAME_PREFIX = "👤 فرد: ";
 export const USER_PREFIX = "🆔 کاربر: ";
 export const MEDAL_PREFIX = "🎖 مدال جدید: ";
+export const REMOVE_PREFIX = "🗑 حذف مدال: ";
 export const APPROVE_HINT = "برای تأیید، به این پیام پاسخ دهید: /approve";
 export const APPROVED_MARK = "✅ تأیید شد";
 export const REJECT_HINT = "برای رد: /disapprove";
@@ -82,6 +83,8 @@ export const REJECTED_MARK = "❌ رد شد";
 // KV keys
 export const DATA_KEY = "data";
 export const CHANGES_KEY = "changes";
+export const PENDING_KEY = "pending";
+export const MAX_PENDING_SHOWN = 50;
 export const SITE_KEY = "site";
 export const SITE_DATA_URL = "https://raw.githubusercontent.com/shaazzz/site/main/data/results";
 export const EDITING_PREFIX = "editing:";

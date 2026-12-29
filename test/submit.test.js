@@ -82,6 +82,7 @@ test("site submissions create approvable admin reviews", async () => {
     person,
     { highschool: "Site High School" },
     [["2025", 1, "APIO"]],
+    [],
   ]);
 
   await approveReview(state, state.messages[0], 1);
@@ -98,8 +99,18 @@ test("site submissions carry links, judge accounts and ranked results", async ()
   };
   const response = await handleSubmit(makeRequest({ name: person, changes, medals: [["2024", 4, "ICPC World Finals", "۲۵"]] }), state.bot, state.kv);
   assert.equal(response.status, 200);
-  assert.deepEqual(parseReview(state.messages[0].text), [person, changes, [["2024", 4, "ICPC World Finals", "25"]]]);
+  assert.deepEqual(parseReview(state.messages[0].text), [person, changes, [["2024", 4, "ICPC World Finals", "25"]], []]);
   await approveReview(state, state.messages[0], 1);
+
+  const submit = (body) => handleSubmit(makeRequest(body), state.bot, state.kv);
+  // the site asks to remove that result; one the person does not have is dropped
+  const removal = await submit({ name: person, changes: {}, medals: [], removals: [["2024", 4, "ICPC World Finals", "25"], ["1999", 0, "Nothing"]] });
+  assert.equal(removal.status, 200);
+  assert.deepEqual(parseReview(state.messages.at(-1).text), [person, {}, [], [["2024", 4, "ICPC World Finals", "25"]]]);
+  assert.equal(JSON.parse(await state.kv.get("pending")).length, 1);
+  assert.equal((await submit({ name: person, changes: {}, medals: [], removals: [["1999", 0, "Nothing"]] })).status, 400);
+  assert.equal((await submit({ name: person, changes: {}, medals: [], removals: "x" })).status, 400);
+
   const records = await state.bot.records();
   assert.deepEqual(records.getExtra(person).github, ["Bahamin-Shafaghi", "second"]);
   assert.deepEqual(records.people.get(person).extra_medals.at(-1), ["2024", 4, "ICPC World Finals", "25"]);
@@ -133,7 +144,7 @@ test("site reviews clear empty fields when approved", async () => {
     medals: [],
   }), state.bot, state.kv);
   const review = state.messages.at(-1);
-  assert.deepEqual(parseReview(review.text), [person, { highschool: "", codeforces: [] }, []]);
+  assert.deepEqual(parseReview(review.text), [person, { highschool: "", codeforces: [] }, [], []]);
   await approveReview(state, review, 2);
 
   profile = (await state.bot.records()).getProfile(person);

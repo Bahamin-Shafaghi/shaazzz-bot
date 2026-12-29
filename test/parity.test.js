@@ -48,7 +48,8 @@ test("review messages, approval and the written files", () => {
     assert.equal(html, review.html);
     const message = parseHtml(html);
     assert.equal(textHtml(message.text, message.entities, 0, escape), html);
-    const [name, changes, medals] = editor.parseReview(message.text);
+    const [name, changes, medals, removals] = editor.parseReview(message.text);
+    assert.deepEqual(removals, []);
     assert.equal(name, review.name);
     assert.deepEqual(changes, review.changes);
     assert.deepEqual(medals, review.medals);

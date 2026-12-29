@@ -348,3 +348,70 @@ test("disapproving a request", async () => {
   await t.text("جستجو بهامین شفقی");
   assert.match(t.last().text, /رشته و دانشگاه: Old Label University/);
 });
+
+test("removing a result of another competition and listing pending requests", async () => {
+  const t = await setup();
+  const reviews = () => [...t.messages.values()].filter((message) => message.chat.id === ADMIN_GROUP && message.text.startsWith("📝"));
+  const search = async () => { await t.text("جستجو بهامین شفقی"); return [...t.messages.keys()].pop(); };
+
+  await t.text("/pending");
+  assert.equal(t.calls.filter((call) => call.method === "sendMessage").length, 0); // only in the admin group
+  await t.text("/pending", { chat: t.group, from: t.admin });
+  assert.match(t.last().text, /وجود ندارد/);
+
+  let panel = await search();
+  await t.tap(panel, "edit");
+  assert.ok(!JSON.stringify(t.last().reply_markup).includes("medal_remove")); // nothing to remove yet
+  await t.tap(panel, "edit_cancel");
+  await approve(t, "بهامین شفقی", {}, ["2024, APIO, 1, 7", "2023, ICPC Regional, 0"]);
+  await t.text("/pending", { chat: t.group, from: t.admin });
+  assert.match(t.last().text, /وجود ندارد/);
+
+  panel = await search();
+  assert.ok(t.last().text.includes("APIO") && t.last().text.includes("ICPC Regional"));
+  await t.tap(panel, "edit");
+  await t.tap(panel, "medal_remove");
+  assert.ok(t.last().text.includes("INOI و IOI"));
+  await t.tap(panel, "unmedal:0");
+  assert.ok(t.last().text.includes("🗑 حذف مدال: سال 2024 | APIO | 🥈 نقره | رتبه 7 🆕") || t.last().text.includes("🗑 حذف مدال: سال 2024 | APIO"));
+  await t.tap(panel, "unmedal:0"); // tapping again takes it back
+  assert.ok(!t.last().text.includes("🗑 حذف مدال"));
+  await t.tap(panel, "edit_submit");
+  assert.equal(reviews().length, 1); // nothing to submit
+  await t.tap(panel, "unmedal:0");
+  await t.tap(panel, "edit_submit");
+  const first = reviews().at(-1);
+  assert.ok(first.text.includes("🗑 حذف مدال: سال 2024 | APIO"));
+
+  // a second request, rejected later
+  panel = await search();
+  await t.tap(panel, "edit");
+  await t.tap(panel, "unmedal:1");
+  await t.tap(panel, "edit_submit");
+  const second = reviews().at(-1);
+
+  await t.text("/pending@shaazzz_bot", { chat: t.group, from: t.admin });
+  assert.ok(t.last().text.includes(": 2</b>"));
+  assert.ok(t.last().text.includes('<a href="https://t.me/c/123/' + first.message_id + '">بهامین شفقی</a>'));
+  assert.ok(t.last().text.includes('<a href="https://t.me/c/123/' + second.message_id + '">بهامین شفقی</a>'));
+
+  await t.text("/approve", { chat: t.group, from: t.admin, reply: first });
+  await t.text("/pending", { chat: t.group, from: t.admin });
+  assert.ok(t.last().text.includes(": 1</b>") && !t.last().text.includes("/" + first.message_id + '"'));
+  await t.text("/disapprove", { chat: t.group, from: t.admin, reply: second });
+  await t.text("/pending", { chat: t.group, from: t.admin });
+  assert.match(t.last().text, /وجود ندارد/);
+
+  await search();
+  assert.ok(!t.last().text.includes("APIO") && t.last().text.includes("ICPC Regional"));
+  assert.ok(t.last().text.includes("INOI")); // national results are untouched
+
+  // the removal survives new site data and is written to the export
+  const log = JSON.parse(await t.kv.get(CHANGES_KEY));
+  assert.deepEqual(log.at(-1).removals, [["2024", 1, "APIO", "7"]]);
+  await t.text("/export", { chat: t.group, from: t.admin });
+  const dir = extractZip(t.documents.at(-1).bytes);
+  const medals = readFileSync(join(dir, "extra_medals.csv"), "utf8");
+  assert.ok(!medals.includes("APIO,7") && medals.includes("ICPC Regional"));
+  assert.ok(readFileSync(join(dir, "changes.txt"), "utf8").includes("🗑 حذف مدال: سال 2024 | APIO"));
+});
